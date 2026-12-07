@@ -285,21 +285,26 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
   function puffers() {
     const find = (id) => Object.values(PRODUCTS).flat().find((p) => p.id === id);
     const zoneOf = (id) => ZONES.find((z) => z.id === id) || ZONES[0];
-    const basic = { name: '베이직 푸퍼', category: '아우터 · 매장 전시', colors: ['#2b3a55', '#111111', '#b8bab9', '#8d5c33'] };
+    // 랭킹 수집 데이터에 없는 대표 상품 (스파오몰 2026-12-07 기준)
+    const PASTEL = { id: '2607014715', name: '파스텔 푸퍼', category: '아우터', price: 66900, orgPrice: 69900, dcRate: 4, colors: ['#FFFFFF', '#111111', '#E36C9D', '#8D5C33'], image: 'assets/products/2607014715.webp', url: 'https://www.spao.com/i/item?itemNo=2607014715&lowerVendNo=LV26000002' };
+    const BASIC = { id: '2607013429', name: '베이직 푸퍼', category: '아우터', price: 66900, orgPrice: 69900, dcRate: 4, colors: ['#FFFFFF', '#B8BAB9', '#111111', '#8D5C33'], image: 'assets/products/2607013429.webp', url: 'https://www.spao.com/i/item?itemNo=2607013429&lowerVendNo=LV26000002' };
+    const THIN = find('2607013428');
     const LINEUP = [
-      // [모델, 겉감 색, x, z, 회전, 상품, 구역]
-      ['PufferThin', '#b8bab9', -7.75, 4.55, 0.25, find('2607013428'), 'women'],
-      ['PufferPastel', '#cfc6f2', -4.9, 4.65, -0.1, find('2607013225'), 'kids'],
-      ['PufferBasic', '#2b3a55', -3.3, 4.4, -0.3, basic, 'men'],
-      ['PufferThin', '#e36c9d', 3.55, 4.6, 0.2, find('2607013231'), 'kids'],
-      ['PufferPastel', '#f3ead2', 4.95, 4.75, -0.1, find('2607013225'), 'kids'],
+      // [모델, 겉감 색(상품 사진 기준), x, z, 회전, 상품, 구역]
+      ['PufferThin', '#cfcdc6', -7.75, 4.55, 0.25, THIN, 'women'],
+      ['PufferPastel', '#e6c8c6', -4.9, 4.65, -0.1, PASTEL, 'women'],
+      ['PufferBasic', '#b4b6b8', -3.3, 4.4, -0.3, BASIC, 'men'],
+      ['PufferThin', '#d9a9b4', 3.55, 4.6, 0.2, THIN, 'women'],
+      ['PufferPastel', '#f2ede1', 4.95, 4.75, -0.1, PASTEL, 'women'],
     ];
+    // 베이직 푸퍼의 멜란지(희끗희끗한 혼방) 원단 느낌
+    const MELANGE = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); for (let i = 0; i < 5000; i++) { const v = 205 + Math.random() * 50 | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1); } });
+    MELANGE.wrapS = MELANGE.wrapT = THREE.RepeatWrapping; MELANGE.repeat.set(3, 3);
     const look = {
       PufferThin: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.5, sheen: 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.5) }),
-      PufferPastel: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.18, iridescence: 0.7, iridescenceIOR: 1.6 }),
-      PufferBasic: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.78, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.35) }),
+      PufferPastel: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.4, clearcoat: 0.45, clearcoatRoughness: 0.3, sheen: 0.3, sheenRoughness: 0.5 }),
+      PufferBasic: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.88, map: MELANGE, sheen: 0.45, sheenRoughness: 0.7, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.35) }),
     };
-    const LINING = { PufferBasic: 0xc8452e, PufferPastel: 0xfaf6ff };
     for (const [name, col, x, z, ry, product, zid] of LINEUP) {
       const src = outfits.scene.getObjectByName(name);
       if (!src) continue;
@@ -310,11 +315,11 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
       const std = (color, rough = 0.9, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra });
       const M = {
         shell,
-        stitch: std(tone(0.72)),
-        tape: std(tone(0.6)),
-        zip: std(0xdfe3e8, 0.3, { metalness: 0.85 }),
+        stitch: std(tone(0.8)),
+        tape: std(tone(0.86)),
+        zip: std(tone(0.82), 0.45, { metalness: 0.25 }),  // 같은 색 플라스틱 지퍼
         cuff: new THREE.MeshPhysicalMaterial({ color: tone(0.86), roughness: 0.95, sheen: 0.5, sheenRoughness: 0.6 }),
-        lining: std(LINING[name] ?? tone(0.8), 0.6, { side: THREE.DoubleSide }),
+        lining: std(tone(0.78), 0.6, { side: THREE.DoubleSide }),
         cord: std(0xf6f4f0), toggle: std(0x2a2a2a, 0.5), patch: std(0xf7f7f7, 0.7), logo: std(0xda0e2b, 0.6),
         brass: std(0xd4b06a, 0.35, { metalness: 0.9 }),
         form: T(0xf3e6d4), pole: T(0x6e4a30), base: T(C.wood),
