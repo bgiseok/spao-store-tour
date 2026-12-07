@@ -3,6 +3,10 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BUILDING as B, START, ZONES } from './config.js';
 import { PRODUCTS } from './products.js';
 
@@ -24,8 +28,10 @@ camera.rotation.order = 'YXZ';
 const EYE = 1.65;
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // 실내용 반사
+scene.environment = envRoom;
 scene.environmentIntensity = 0.45;
+scene.fog = new THREE.Fog(0xcfdae4, 140, 560);
 
 // sky + sun (흐린 듯 밝은 하늘 — 사진 톤)
 const sky = new Sky();
@@ -37,6 +43,18 @@ sky.material.uniforms.rayleigh.value = 1.2;
 sky.material.uniforms.mieCoefficient.value = 0.006;
 sky.material.uniforms.mieDirectionalG.value = 0.8;
 sky.material.uniforms.sunPosition.value.copy(sunDir);
+// 실외용 반사: 같은 하늘을 큐브맵으로 구워 금속·유리에 하늘이 비치게
+const envSky = (() => {
+  const es = new THREE.Scene();
+  const s2 = new Sky();
+  s2.scale.setScalar(50);
+  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) s2.material.uniforms[k].value = sky.material.uniforms[k].value;
+  s2.material.uniforms.sunPosition.value.copy(sunDir);
+  es.add(s2);
+  const g = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x8b8d8f }));
+  g.rotation.x = -Math.PI / 2; g.position.y = -0.5; es.add(g); // 아래쪽은 지면 색
+  return pmrem.fromScene(es, 0, 0.1, 100).texture;
+})();
 
 const sun = new THREE.DirectionalLight(0xfff4e6, 2.6);
 sun.position.copy(sunDir).multiplyScalar(80);
@@ -181,13 +199,65 @@ function productFrame(parent, p, w, x, y, z, ry = 0) {
 }
 
 // ───────────────────────── ground / exterior site ─────────────────────────
+function flat(w, d, mat, x, z, y = 0, uvUnit = 0) {
+  const g = new THREE.PlaneGeometry(w, d);
+  if (uvUnit) g.attributes.uv.array.forEach((v, i, a) => (a[i] = v * (i % 2 ? d : w) / uvUnit));
+  const m = new THREE.Mesh(g, mat);
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
 {
-  const g = new THREE.PlaneGeometry(240, 240);
-  g.attributes.uv.array.forEach((v, i, a) => (a[i] = v * 60));
-  const ground = new THREE.Mesh(g, M.ground);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  const grassTex = canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#5d6f45'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { x.fillStyle = `hsl(${80 + Math.random() * 30},${25 + Math.random() * 20}%,${22 + Math.random() * 22}%)`; x.fillRect(Math.random() * w, Math.random() * h, 2, 3 + Math.random() * 4); }
+  });
+  const paverTex = canvasTex(1024, 1024, (x, w, h) => {
+    // 0.6 x 0.3m 블록 (텍스처 1장 = 2.4m), 지그재그 줄눈 + 색 편차
+    x.fillStyle = '#6d6c69'; x.fillRect(0, 0, w, h);
+    const bw = 256, bh = 128;
+    for (let r = 0; r < h / bh; r++) for (let c = -1; c < w / bw + 1; c++) {
+      const ox = (r % 2) * bw / 2, l = 58 + Math.random() * 14;
+      x.fillStyle = `hsl(30, ${3 + Math.random() * 4}%, ${l}%)`;
+      x.fillRect(c * bw + ox + 4, r * bh + 4, bw - 8, bh - 8);
+    }
+    noise(x, w, h, 18);
+  });
+  const tileTex = canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#7a7b7c'; x.fillRect(0, 0, w, h);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) { x.fillStyle = `hsl(210, 3%, ${62 + Math.random() * 8}%)`; x.fillRect(c * 128 + 3, r * 128 + 3, 122, 122); }
+    noise(x, w, h, 16);
+  });
+  const asphaltTex = canvasTex(512, 512, (x, w, h) => { x.fillStyle = '#3d3f42'; x.fillRect(0, 0, w, h); noise(x, w, h, 34); });
+  const grass = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 });
+  const pavers = new THREE.MeshStandardMaterial({ map: paverTex, bumpMap: paverTex, bumpScale: 1.2, roughness: 0.9 });
+  const tiles = new THREE.MeshStandardMaterial({ map: tileTex, bumpMap: tileTex, bumpScale: 0.8, roughness: 0.92 });
+  const asphalt = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.95 });
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe9e6dc, roughness: 0.7 });
+  const curb = new THREE.MeshStandardMaterial({ color: 0xa6a5a1, roughness: 0.85 });
+
+  flat(900, 900, grass, 0, 0, -0.01, 3);
+  flat(84, 50, pavers, 0, 2, 0.0, 2.4);          // 매장 광장
+  flat(140, 4, tiles, 0, 29, 0.0, 2);            // 앞 보도
+  flat(140, 10, asphalt, 0, 36, 0.0, 4);         // 도로
+  flat(140, 6, tiles, 0, 44, 0.0, 2);            // 건너편 보도
+  for (const z of [31, 41]) box(140, 0.14, 0.25, curb, { x: 0, y: 0.07, z, receive: true });
+  for (let x = -68; x < 70; x += 6) flat(3, 0.15, paint, x, 36, 0.004);   // 중앙 점선
+  for (const z of [31.6, 40.4]) flat(140, 0.12, paint, 0, z, 0.004);      // 가장자리선
+  for (let i = 0; i < 7; i++) flat(0.5, 3.4, paint, -3 + i * 1.0, 36, 0.005);  // 횡단보도 (광장 입구 앞)
+
+  // 먼 산 (안개로 흐려짐)
+  const hg = new THREE.CylinderGeometry(330, 330, 1, 160, 1, true);
+  const pos = hg.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) > 0) {
+      const a = Math.atan2(pos.getZ(i), pos.getX(i));
+      const hgt = 18 + 26 * (0.5 + 0.5 * Math.sin(a * 3.1 + 1)) * (0.6 + 0.4 * Math.sin(a * 7.3)) + 8 * Math.sin(a * 17.9);
+      pos.setY(i, Math.max(6, hgt));
+    } else pos.setY(i, -2);
+  }
+  hg.computeVertexNormals();
+  scene.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: 0x5f7356, roughness: 1, side: THREE.BackSide })));
 }
 
 // ───────────────────────── building ─────────────────────────
@@ -200,8 +270,16 @@ const extGLB = await new GLTFLoader().loadAsync('assets/models/exterior.glb').th
   return null;
 });
 if (extGLB) {
+  extGLB.updateMatrixWorld(true);
+  const bb = new THREE.Box3();
   extGLB.traverse((o) => {
     if (!o.isMesh) return;
+    if (o.name.startsWith('COL_')) { // Blender에서 만든 충돌 박스
+      bb.setFromObject(o);
+      addCollider(bb.min.x, bb.max.x, bb.min.z, bb.max.z);
+      o.visible = false;
+      return;
+    }
     o.castShadow = true;
     o.receiveShadow = true;
     const m = o.material;
@@ -316,8 +394,10 @@ box(ow, rh, od, M.red, { y: ry, cast: true, receive: true });
 
 // 옆 회색 별관 / 뒤쪽 낮은 건물 (사진의 주변 맥락)
 boxParent = scene;
-box(12, 12, 20, M.panel, { x: xL - B.overhang - 6.4, y: 6, z: -4, collide: true, cast: true, receive: true, uv: 4 });
-box(16, 6, 18, M.panel, { x: xR + B.overhang + 9, y: 3, z: -5, collide: true, cast: true, receive: true, uv: 4 });
+if (!extGLB) {
+  box(12, 12, 20, M.panel, { x: xL - B.overhang - 6.4, y: 6, z: -4, collide: true, cast: true, receive: true, uv: 4 });
+  box(16, 6, 18, M.panel, { x: xR + B.overhang + 9, y: 3, z: -5, collide: true, cast: true, receive: true, uv: 4 });
+}
 
 // 1층 바닥·천장
 {
@@ -329,8 +409,8 @@ box(16, 6, 18, M.panel, { x: xR + B.overhang + 9, y: 3, z: -5, collide: true, ca
   box(W - 0.02, H0 - B.ceiling - 0.03, D - 0.02, M.dark, { y: (H0 + B.ceiling + 0.03) / 2, cast: true }); // 슬래브 (천장면과 겹치지 않게)
 }
 
-// 광장: 펜스, 가로등, 나무
-{
+// 광장: 펜스, 가로등, 나무 (Blender 모델이 있으면 모델 쪽 것을 사용)
+if (!extGLB) {
   const rail = (x0, x1, z) => {
     const len = x1 - x0, cx = (x0 + x1) / 2;
     box(len, 0.05, 0.05, M.chrome, { x: cx, y: 1.05, z });
@@ -806,9 +886,24 @@ function drawMinimap() {
 }
 
 // ───────────────────────── loop ─────────────────────────
+// 데스크톱: 화면 공간 앰비언트 오클루전(GTAO)으로 모서리·접지 그림자 보강
+let composer = null;
+if (!TOUCH) {
+  const pr = renderer.getPixelRatio();
+  const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { samples: 4, type: THREE.HalfFloatType });
+  composer = new EffectComposer(renderer, rt); // MSAA 유지 (골강판 계단현상 방지)
+  composer.addPass(new RenderPass(scene, camera));
+  const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+  gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0 });
+  gtao.blendIntensity = 0.85;
+  composer.addPass(gtao);
+  composer.addPass(new OutputPass());
+}
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer?.setSize(innerWidth, innerHeight);
 });
 
 const clock = new THREE.Clock();
@@ -820,7 +915,10 @@ renderer.setAnimationLoop(() => {
   const zn = currentZone(camera.position.x, camera.position.z);
   if (zn !== lastZone) { zoneName.textContent = zn; lastZone = zn; }
   if (frame++ % 2 === 0) drawMinimap();
-  renderer.render(scene, camera);
+  const inside = Math.abs(camera.position.x) < W / 2 && Math.abs(camera.position.z) < D / 2;
+  scene.environment = inside ? envRoom : envSky;
+  scene.environmentIntensity = inside ? 0.45 : 0.9;
+  if (composer) composer.render(); else renderer.render(scene, camera);
 });
 document.getElementById('loading').remove();
 

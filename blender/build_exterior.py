@@ -13,7 +13,8 @@
 P()가 Blender 좌표(z-up)로 바꾸고, glTF 내보내기가 다시 y-up으로 돌려준다.
 치수는 src/config.js 의 BUILDING 과 반드시 같아야 한다.
 """
-import bpy, bmesh, math, sys
+import bpy, bmesh, math, sys, random
+from mathutils import Matrix, noise
 from pathlib import Path
 from mathutils import Vector
 
@@ -81,6 +82,20 @@ M = {
     "canopy": mat("Canopy_Black", srgb("#161718"), metal=0.3, rough=0.45),
     "logo": mat("Logo_White", srgb("#ffffff"), rough=0.35, emit=(1, 1, 1), emit_strength=0.6),
     "roof": mat("Roof_Membrane", srgb("#6d6f72"), rough=0.9),
+    "lamp": mat("Lamp_Warm", srgb("#fff3dd"), rough=0.4, emit=(1.0, 0.93, 0.8), emit_strength=6.0),
+    "pipe": mat("Downpipe_Gray", srgb("#9a9ea3"), metal=0.7, rough=0.35),
+    "hvac": mat("HVAC_Unit", srgb("#d5d7d9"), metal=0.4, rough=0.5),
+    "grille": mat("Grille_Dark", srgb("#2e3033"), metal=0.6, rough=0.5),
+    "annex": mat("Annex_Panel", srgb("#b9bcc0"), metal=0.45, rough=0.45),
+    "darkglass": mat("Dark_Glass", srgb("#2a3238"), metal=0.6, rough=0.08),
+    "steel": mat("Steel_Brushed", srgb("#b7babd"), metal=0.9, rough=0.28),
+    "concrete": mat("Precast_Concrete", srgb("#a9a7a2"), rough=0.88),
+    "soil": mat("Soil_Bark", srgb("#3b2f25"), rough=1.0),
+    "leaf": mat("Foliage", srgb("#4a6436"), rough=0.85),
+    "leaf2": mat("Foliage_Dark", srgb("#33492a"), rough=0.85),
+    "bark": mat("Tree_Bark", srgb("#4f4033"), rough=0.95),
+    "wood": mat("Bench_Wood", srgb("#9b7450"), rough=0.6),
+    "shutter": mat("Roller_Shutter", srgb("#a3a7ab"), metal=0.6, rough=0.4),
 }
 
 
@@ -230,6 +245,173 @@ add_box("canopy", CW, 0.35, CD, 0, CY, zF + CD / 2 - 0.1)
 for x in (-CW / 2 + 0.3, CW / 2 - 0.3):
     add_box("alu", 0.03, H0 - CY, 0.03, x, (H0 + CY) / 2 + 0.1, zF + CD - 0.4)  # 행거 로드
 
+# ── 5. 디테일 ────────────────────────────────────
+random.seed(7)
+COLLIDERS = []  # (x0, x1, z0, z1) — 웹에서 걷기 충돌로 쓰임 (COL_ 오브젝트로 내보냄)
+
+
+def col(x0, x1, z0, z1):
+    COLLIDERS.append((min(x0, x1), max(x0, x1), min(z0, z1), max(z0, z1)))
+
+
+def add_cyl(key, r, length, cx, cy, cz, axis="y", seg=12):
+    bm = BM[key]
+    r0, r1 = [], []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        u, v = r * math.cos(a), r * math.sin(a)
+        if axis == "y":
+            p0, p1 = (cx + u, cy - length / 2, cz + v), (cx + u, cy + length / 2, cz + v)
+        elif axis == "x":
+            p0, p1 = (cx - length / 2, cy + u, cz + v), (cx + length / 2, cy + u, cz + v)
+        else:
+            p0, p1 = (cx + u, cy + v, cz - length / 2), (cx + u, cy + v, cz + length / 2)
+        r0.append(bm.verts.new(P(*p0)))
+        r1.append(bm.verts.new(P(*p1)))
+    for i in range(seg):
+        j = (i + 1) % seg
+        bm.faces.new([r0[i], r0[j], r1[j], r1[i]])
+    bm.faces.new(list(reversed(r0)))
+    bm.faces.new(r1)
+
+
+def blob(key, r, x, y, z, sub=2, rough=0.28, squash=1.0):
+    """나뭇잎 덩어리: 노이즈로 울퉁불퉁한 구"""
+    res = bmesh.ops.create_icosphere(BM[key], subdivisions=sub, radius=r, matrix=Matrix.Translation(P(x, y, z)))
+    c = P(x, y, z)
+    for v in res["verts"]:
+        d = v.co - c
+        n = noise.noise(v.co * 0.9 + Vector((x, y, z)))
+        d *= 1 + rough * n
+        d.z *= squash
+        v.co = c + d
+
+
+# 5-1. 돌출 하부 다운라이트 + 소핏 줄눈
+for i in range(17):
+    x = -20 + i * 2.5
+    add_cyl("lamp", 0.07, 0.02, x, H0 - 0.005, zF + OVER / 2, seg=16)
+    add_cyl("lamp", 0.07, 0.02, x, H0 - 0.005, zB - OVER / 2, seg=16)
+for i in range(12):
+    z = -13.2 + i * 2.4
+    add_cyl("lamp", 0.07, 0.02, xL - OVER / 2, H0 - 0.005, z, seg=16)
+    add_cyl("lamp", 0.07, 0.02, xR + OVER / 2, H0 - 0.005, z, seg=16)
+
+# 5-2. 벽부등 (측면·후면)
+for z in (-9, -2, 5, 11):
+    for x, s_ in ((xL, -1), (xR, 1)):
+        add_box("grille", 0.16, 0.22, 0.32, x + s_ * 0.1, 3.7, z)
+        add_box("lamp", 0.1, 0.02, 0.26, x + s_ * 0.12, 3.58, z)
+for x in (-14, -5, 5, 14):
+    add_box("grille", 0.32, 0.22, 0.16, x, 3.7, zB - 0.1)
+    add_box("lamp", 0.26, 0.02, 0.1, x, 3.58, zB - 0.12)
+
+# 5-3. 우수관 (모서리 + 후면 중앙)
+for (x, z) in ((xL - 0.09, zF - 0.45), (xR + 0.09, zF - 0.45), (xL - 0.09, zB + 0.45), (xR + 0.09, zB + 0.45), (0, zB - 0.09)):
+    add_cyl("pipe", 0.055, H0 - 0.25, x, (H0 - 0.25) / 2 + 0.25, z, seg=10)
+    add_box("pipe", 0.16, 0.12, 0.16, x, 0.3, z)
+    add_box("pipe", 0.2, 0.1, 0.2, x, H0 - 0.1, z)
+
+# 5-4. 입구 디테일: 자동문 센서, 운영시간 사인, 소화전 연결구
+add_box("grille", 0.5, 0.08, 0.1, 0, DOOR[2] + 0.12, zF + 0.02)
+add_box("canopy", 0.55, 0.75, 0.02, DOOR[1] + 1.1, 1.45, zF - T / 2 + 0.03)
+add_box("logo", 0.4, 0.04, 0.005, DOOR[1] + 1.1, 1.65, zF - T / 2 + 0.045)
+for k in range(4):
+    add_box("logo", 0.36, 0.015, 0.005, DOOR[1] + 1.1, 1.5 - k * 0.08, zF - T / 2 + 0.045)
+add_box("trim", 0.32, 0.22, 0.16, xL + 1.2, 0.8, zF + 0.08)
+
+# 5-5. 옥상 설비
+for (x, z) in ((-8, -6), (-3.5, -6), (9, -2)):
+    add_box("hvac", 2.4, 1.3, 1.6, x, H1 + 0.65, z)
+    add_cyl("grille", 0.5, 0.05, x - 0.5, H1 + 1.32, z, seg=20)
+    add_cyl("grille", 0.5, 0.05, x + 0.6, H1 + 1.32, z, seg=20)
+add_box("hvac", 1.0, 0.6, 1.0, 14, H1 + 0.3, 8)
+
+# 5-6. 왼쪽 회색 별관 (세로 골강판 + 띠창)
+AX0, AX1, AZ0, AZ1, AH = -33.0, -21.0, -14.0, 6.0, 12.0
+add_box("annex", AX1 - AX0 - 0.06, AH, AZ1 - AZ0 - 0.06, (AX0 + AX1) / 2, AH / 2, (AZ0 + AZ1) / 2)
+corrugated("annex", (AX0, 0, AZ1), (1, 0, 0), (0, 0, 1), AX1 - AX0, 0.4, AH - 0.3, pitch=0.6, depth=0.05)
+corrugated("annex", (AX0, 0, AZ0), (0, 0, 1), (-1, 0, 0), AZ1 - AZ0, 0.4, AH - 0.3, pitch=0.6, depth=0.05)
+add_box("darkglass", AX1 - AX0 - 1.0, 1.1, 0.06, (AX0 + AX1) / 2, 8.6, AZ1 + 0.08)
+add_box("darkglass", 0.06, 1.1, AZ1 - AZ0 - 1.0, AX0 - 0.08, 8.6, (AZ0 + AZ1) / 2)
+add_box("pipe", AX1 - AX0 + 0.2, 0.25, 0.2, (AX0 + AX1) / 2, AH - 0.12, AZ1 + 0.06)
+add_box("pipe", 0.2, 0.25, AZ1 - AZ0 + 0.2, AX0 - 0.06, AH - 0.12, (AZ0 + AZ1) / 2)
+add_box("plinth", AX1 - AX0, 0.4, 0.1, (AX0 + AX1) / 2, 0.2, AZ1 + 0.05)
+add_box("alu", 1.2, 2.3, 0.08, -24.5, 1.15, AZ1 + 0.1)      # 별관 출입문
+add_box("darkglass", 1.0, 2.1, 0.02, -24.5, 1.15, AZ1 + 0.15)
+col(AX0, AX1, AZ0, AZ1 + 0.15)
+
+# 5-7. 오른쪽 뒤 낮은 건물 (셔터 + 패널)
+BX0, BX1, BZ0, BZ1, BH = 21.6, 37.6, -14.0, 4.0, 6.0
+add_box("annex", BX1 - BX0, BH, BZ1 - BZ0, (BX0 + BX1) / 2, BH / 2, (BZ0 + BZ1) / 2)
+panels_along(BX0, BX1, BZ1, "x", 1, 0.3, BH)
+for k, x in enumerate((26.0, 31.0)):
+    add_box("alu", 3.6, 3.7, 0.12, x, 1.85, BZ1 + 0.1)
+    for j in range(22):
+        add_box("shutter", 3.3, 0.12, 0.04, x, 0.15 + j * 0.16, BZ1 + 0.17)
+add_box("pipe", BX1 - BX0 + 0.2, 0.2, 0.2, (BX0 + BX1) / 2, BH - 0.1, BZ1 + 0.08)
+col(BX0, BX1, BZ0, BZ1 + 0.2)
+
+# 5-8. 광장: 펜스, 볼라드, 플랜터, 벤치, 가로등, 나무, 자전거 거치대
+FZ = 27.0
+for (x0, x1) in ((-34.0, -4.0), (4.0, 34.0)):
+    n = int((x1 - x0) / 1.6)
+    for i in range(n + 1):
+        add_box("steel", 0.05, 1.1, 0.05, x0 + (x1 - x0) * i / n, 0.55, FZ)
+    add_cyl("steel", 0.025, x1 - x0, (x0 + x1) / 2, 1.08, FZ, axis="x", seg=8)
+    add_cyl("steel", 0.02, x1 - x0, (x0 + x1) / 2, 0.55, FZ, axis="x", seg=8)
+    add_box("concrete", x1 - x0, 0.12, 0.3, (x0 + x1) / 2, 0.06, FZ)
+    col(x0, x1, FZ - 0.15, FZ + 0.15)
+for x in (-3.0, -1.5, 0.0, 1.5, 3.0):
+    add_cyl("steel", 0.09, 0.85, x, 0.425, FZ, seg=14)
+    add_cyl("lamp", 0.092, 0.04, x, 0.78, FZ, seg=14)
+    col(x - 0.12, x + 0.12, FZ - 0.12, FZ + 0.12)
+
+for x in (-16.0, -9.0, 9.0, 16.0):
+    add_box("concrete", 3.6, 0.6, 1.2, x, 0.3, 22.0)
+    add_box("soil", 3.4, 0.05, 1.0, x, 0.58, 22.0)
+    for k in range(5):
+        blob("leaf2" if k % 2 else "leaf", 0.42, x - 1.4 + k * 0.7, 0.85, 22.0 + random.uniform(-0.15, 0.15), sub=2, squash=0.8)
+    col(x - 1.8, x + 1.8, 21.4, 22.6)
+for x in (-12.5, 12.5):
+    for dx in (-0.7, 0.7):
+        add_box("concrete", 0.3, 0.42, 0.5, x + dx, 0.21, 22.0)
+    for k in range(5):
+        add_box("wood", 1.9, 0.04, 0.08, x, 0.44, 21.8 + k * 0.1)
+    col(x - 0.95, x + 0.95, 21.7, 22.3)
+
+for x in (-6.5, 6.5):
+    add_cyl("grille", 0.09, 6.0, x, 3.0, 25.4, seg=12)
+    add_box("grille", 0.12, 0.1, 1.3, x, 5.95, 24.8)
+    add_box("grille", 0.36, 0.12, 0.6, x, 5.9, 24.25)
+    add_box("lamp", 0.3, 0.02, 0.52, x, 5.83, 24.25)
+    add_box("concrete", 0.4, 0.2, 0.4, x, 0.1, 25.4)
+    col(x - 0.2, x + 0.2, 25.2, 25.6)
+
+
+def tree(x, z, h=4.2, r=1.4):
+    add_cyl("bark", 0.13, h * 0.55, x, h * 0.275, z, seg=8)
+    add_cyl("bark", 0.05, 1.2, x + 0.3, h * 0.5, z, axis="x", seg=6)
+    for k in range(7):
+        a = k / 7 * math.tau
+        rr = r * random.uniform(0.55, 0.8)
+        blob("leaf" if k % 3 else "leaf2", rr,
+             x + math.cos(a) * r * 0.45, h * random.uniform(0.62, 0.85), z + math.sin(a) * r * 0.45, sub=2)
+    blob("leaf", r * 0.75, x, h * 0.92, z, sub=2)
+    add_box("concrete", 1.2, 0.08, 1.2, x, 0.04, z)
+    col(x - 0.3, x + 0.3, z - 0.3, z + 0.3)
+
+
+for (x, z) in ((-27, 19), (-31, 24), (27, 19), (31, 24), (-24, 29.3), (-14, 29.3), (14, 29.3), (24, 29.3)):
+    tree(x, z, h=random.uniform(4.0, 5.2), r=random.uniform(1.2, 1.6))
+
+for i in range(5):
+    x = -21.5 + i * 0.8
+    add_cyl("steel", 0.03, 0.75, x, 0.375, 23.6, seg=8)
+    add_cyl("steel", 0.03, 0.75, x, 0.375, 24.3, seg=8)
+    add_cyl("steel", 0.03, 0.7, x, 0.75, 23.95, axis="z", seg=8)
+col(-21.7, -18.1, 23.5, 24.4)
+
 # ── bmesh → 오브젝트 ─────────────────────────────
 coll = bpy.data.collections.new("SPAO_Exterior")
 scene.collection.children.link(coll)
@@ -237,6 +419,8 @@ for key, bm in BM.items():
     if not bm.verts:
         continue
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    if key not in ("red", "annex"):
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(f"EXT_{key}")
     bm.to_mesh(me)
     bm.free()
@@ -244,7 +428,7 @@ for key, bm in BM.items():
     ob = bpy.data.objects.new(f"EXT_{key}", me)
     coll.objects.link(ob)
     for p in me.polygons:
-        p.use_smooth = False
+        p.use_smooth = key in ("leaf", "leaf2", "pipe", "steel")
 
 # 패널 모서리 살짝 베벨 (빛이 맺히도록)
 for name in ("EXT_panel", "EXT_trim"):
@@ -296,6 +480,18 @@ import_logo("LOGO_front", 9.0, (4.0, logo_y, OD / 2 + rib), 0)
 import_logo("LOGO_right", 7.0, (OW / 2 + rib, logo_y, 0), math.radians(90))
 import_logo("LOGO_left", 7.0, (-OW / 2 - rib, logo_y, 0), math.radians(-90))
 import_logo("LOGO_canopy", 2.0, (0, CY, zF + CD - 0.1 + 0.03), 0, depth=0.04)
+
+# 충돌 박스 (웹에서 COL_ 이름으로 읽고 숨김)
+for i, (x0, x1, z0, z1) in enumerate(COLLIDERS):
+    bm = bmesh.new()
+    BM["_col"] = bm
+    M["_col"] = None
+    add_box("_col", x1 - x0, 1.0, z1 - z0, (x0 + x1) / 2, 0.5, (z0 + z1) / 2)
+    me = bpy.data.meshes.new(f"COL_{i}")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(f"COL_{i}", me)
+    coll.objects.link(ob)
 
 # ── 저장 / 내보내기 ──────────────────────────────
 out_glb = ROOT / "assets" / "models" / "exterior.glb"

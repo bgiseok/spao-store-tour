@@ -18,7 +18,7 @@ export const BUILDING = {
 };
 
 // 시작 위치: 매장 정면 광장. yaw 0 = 매장을 바라봄(-z)
-export const START = { x: 9, z: 44, yaw: 0.18 };
+export const START = { x: 6, z: 45, yaw: 0.12 };
 
 // 1층 구역. x0~x1, z0~z1 은 구역 경계 (HUD·미니맵·배치에 사용)
 export const ZONES = [
