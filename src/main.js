@@ -301,6 +301,9 @@ if (extGLB) {
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
 const mannequinGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/mannequin_puffer_hood.glb')
   .then((g) => g.scene).catch((e) => { console.warn('마네킹 GLB 로드 실패 — 단순 마네킹 사용', e); return null; });
+// Blender 진열용 옷 (행거 옷 8종 + 개어 놓은 옷 2종). 인스턴싱으로 종류별 한 번에 그림
+const garmentGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/garments.glb')
+  .then((g) => g.scene).catch((e) => { console.warn('garments.glb 로드 실패 — 상자 옷 사용', e); return null; });
 // 지금까지 만든 바깥 물체(지면·주변·외관)에 눈 쌓임 적용 — 실내는 이 뒤에 만들어져 제외됨
 scene.traverse((o) => {
   if (!o.isMesh || o.isInstancedMesh && o.count > 500 && false) return;
@@ -472,7 +475,47 @@ function hitbox(group, w, h, d, y, product, zone) {
   interactables.push(m);
 }
 
-function makeRack(pal, seed) {
+// ── 진열 옷: 자리만 잡아두고(빈 Object3D) 마지막에 종류별 InstancedMesh 로 모아 그림 ──
+const GARMENT_SLOTS = [];
+let garmentScale = 1;                      // 키즈 구역은 작게
+const HANG_BY_CAT = { '아우터': ['Puffer'], '맨투맨/후드': ['Hoodie', 'Sweat'], '가디건/니트': ['Knit'], '티셔츠': ['Tee'], '상의': ['Tee', 'Sweat'],
+  '셔츠': ['Shirt'], '셔츠/블라우스': ['Shirt'], '팬츠': ['Pants'], '하의': ['Pants'], '스커트/원피스': ['Dress'], '상하의 세트': ['Sweat', 'Pants'],
+  '파자마': ['Shirt', 'Pants'], '홈웨어': ['Sweat', 'Pants'] };
+const hangTypes = (p) => HANG_BY_CAT[p?.category] ?? ['Tee', 'Sweat', 'Shirt'];
+const foldType = (p) => (/팬츠|하의/.test(p?.category ?? '') ? 'FoldPants' : 'FoldTop');
+function slot(parent, type, color, x, y, z, ry = 0) {
+  if (!garmentGLB) return false;
+  const o = new THREE.Object3D(); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(garmentScale);
+  parent.add(o); GARMENT_SLOTS.push({ o, type, color });
+  return true;
+}
+// 컬러칩(순색)을 실제 원단 느낌으로: 채도 살짝 낮추고 극단적인 흑백은 조금 띄움
+function fabricTone(c) {
+  const hsl = c.getHSL({});
+  return c.setHSL(hsl.h, hsl.s * 0.78, 0.06 + hsl.l * 0.88);
+}
+function buildGarmentInstances() {
+  if (!garmentGLB || !GARMENT_SLOTS.length) return;
+  scene.updateMatrixWorld(true);
+  const geo = {}; garmentGLB.traverse((o) => { if (o.isMesh) geo[o.name] = o.geometry; });
+  const clothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, roughnessMap: T.fabric, bumpMap: T.fabric, bumpScale: 0.5 });
+  const hangerMat = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.45, metalness: 0.2 });
+  const byType = new Map();
+  for (const s of GARMENT_SLOTS) { if (!byType.has(s.type)) byType.set(s.type, []); byType.get(s.type).push(s); }
+  const col = new THREE.Color();
+  for (const [type, list] of byType) {
+    for (const [part, mat] of [['cloth', clothMat], ['hanger', hangerMat]]) {
+      const g = geo[`G_${type}_${part}`]; if (!g) continue;
+      const im = new THREE.InstancedMesh(g, mat, list.length);
+      list.forEach((s, i) => { im.setMatrixAt(i, s.o.matrixWorld); if (part === 'cloth') im.setColorAt(i, fabricTone(col.set(s.color))); });
+      im.castShadow = part === 'cloth'; im.receiveShadow = true; im.computeBoundingSphere();
+      scene.add(im);
+    }
+  }
+  for (const s of GARMENT_SLOTS) s.o.removeFromParent();
+}
+
+function makeRack(pal, seed, p) {
   const g = new THREE.Group();
   for (const x of [-0.85, 0.85]) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.55), M.chrome); p.position.set(x, 0.78, 0); g.add(p);
@@ -480,22 +523,28 @@ function makeRack(pal, seed) {
   }
   const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.8), M.chrome);
   r.rotation.z = Math.PI / 2; r.position.y = 1.55; g.add(r);
-  for (let i = 0; i < 11; i++) {
+  const types = hangTypes(p), thick = types[0] === 'Puffer' ? 9 : 11;
+  for (let i = 0; i < thick; i++) {
+    const c = pick(pal, Math.floor((i + seed) / 3)), x = -0.72 + i * 1.44 / (thick - 1);
+    if (slot(g, types[(i + seed) % types.length], c, x, 1.55, 0, (Math.random() - 0.5) * 0.12)) continue;
     const h = 0.75 + ((i * 7 + seed) % 5) * 0.06;
-    const m = box(0.045, h, 0.5, fabric(pick(pal, Math.floor((i + seed) / 3))), { x: -0.72 + i * 0.144, y: 1.5 - h / 2, parent: g });
+    const m = box(0.045, h, 0.5, fabric(c), { x, y: 1.5 - h / 2, parent: g });
     m.rotation.y = (Math.random() - 0.5) * 0.08; m.castShadow = true;
   }
   return g;
 }
 
-function makeTable(pal, seed) {
+function makeTable(pal, seed, p) {
   const g = new THREE.Group();
   box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true });
   box(1.7, 0.7, 0.9, M.white, { y: 0.4, parent: g });
   for (let sx = 0; sx < 3; sx++) for (let sz = 0; sz < 2; sz++) {
     const col = pick(pal, sx + sz * 3 + seed), n = 4 + ((sx + sz + seed) % 4);
     for (let k = 0; k < n; k++) {
-      const m = box(0.34, 0.045, 0.3, fabric(col), { x: -0.56 + sx * 0.56 + (Math.random() - .5) * 0.02, y: 0.83 + k * 0.047, z: -0.22 + sz * 0.44, parent: g });
+      const ft = foldType(p), hh = ft === 'FoldPants' ? 0.048 : 0.042;
+      const x = -0.56 + sx * 0.56 + (Math.random() - .5) * 0.02, z = -0.22 + sz * 0.44;
+      if (slot(g, ft, col, x, 0.805 + k * hh, z, (Math.random() - 0.5) * 0.06 + (k % 2) * Math.PI)) continue;
+      const m = box(0.34, 0.045, 0.3, fabric(col), { x, y: 0.83 + k * 0.047, z, parent: g });
       m.castShadow = true;
     }
   }
@@ -545,7 +594,7 @@ function makeMannequin(pal, seed) {
 }
 
 // 벽면 집기 1칸 (2m, +z를 바라봄)
-function makeWallBay(pal, seed) {
+function makeWallBay(pal, seed, p) {
   const g = new THREE.Group();
   box(2, 2.7, 0.04, M.white, { y: 1.35, z: -0.23, parent: g });
   box(2, 0.12, 0.5, M.white, { y: 0.06, parent: g });
@@ -553,13 +602,20 @@ function makeWallBay(pal, seed) {
     box(1.96, 0.03, 0.42, M.wood, { y, z: -0.02, parent: g });
     for (let s = 0; s < 4; s++) {
       const n = 3 + ((s + seed + y * 10) % 3);
-      for (let k = 0; k < n; k++) box(0.32, 0.045, 0.28, fabric(pick(pal, s + seed + (y > 2 ? 2 : 0))), { x: -0.7 + s * 0.47, y: y + 0.04 + k * 0.047, z: -0.02, parent: g });
+      for (let k = 0; k < n; k++) {
+        const c = pick(pal, s + seed + (y > 2 ? 2 : 0));
+        if (slot(g, 'FoldTop', c, -0.7 + s * 0.47, y + 0.015 + k * 0.042, -0.02, (k % 2) * Math.PI)) continue;
+        box(0.32, 0.045, 0.28, fabric(c), { x: -0.7 + s * 0.47, y: y + 0.04 + k * 0.047, z: -0.02, parent: g });
+      }
     }
   }
   const r = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.9), M.chrome); r.rotation.z = Math.PI / 2; r.position.set(0, 1.6, -0.05); g.add(r);
+  const wt = hangTypes(p).filter((t) => t !== 'Pants' && t !== 'Dress'), types = wt.length ? wt : ['Shirt'];
   for (let i = 0; i < 12; i++) {
+    const c = pick(pal, Math.floor(i / 4) + seed);
+    if (slot(g, types[i % types.length], c, -0.8 + i * 0.145, 1.6, -0.05, (Math.random() - 0.5) * 0.1)) continue;
     const h = 0.85 + (i % 3) * 0.05;
-    box(0.045, h, 0.42, fabric(pick(pal, Math.floor(i / 4) + seed)), { x: -0.8 + i * 0.145, y: 1.56 - h / 2, z: -0.02, parent: g });
+    box(0.045, h, 0.42, fabric(c), { x: -0.8 + i * 0.145, y: 1.56 - h / 2, z: -0.02, parent: g });
   }
   return g;
 }
@@ -633,7 +689,7 @@ function buildZone(zone) {
       if (inAisle(x, fw / 2 + 0.4)) continue;
       const p = next();
       const cols_ = colorsOf(p, pal);
-      const g = kind === 'rack' ? makeRack(cols_, n) : makeTable(cols_, n);
+      const g = kind === 'rack' ? makeRack(cols_, n, p) : makeTable(cols_, n, p);
       if (kind === 'rack') {
         box(0.012, 0.42, 0.012, M.chrome, { y: 1.75, parent: g });
         productFrame(g, p, 0.3, 0, 2.18, 0.012);
@@ -654,14 +710,14 @@ function buildZone(zone) {
     const wx = left ? xL + t + 0.3 : xR - t - 0.3;
     for (let z = z1 - 4; z > z0 + 0.5; z -= 2.05) {
       const p = next();
-      const g = makeWallBay(colorsOf(p, pal), Math.round(z));
+      const g = makeWallBay(colorsOf(p, pal), Math.round(z), p);
       productFrame(g, p, 0.7, 0, 3.35, -0.2);
       hitbox(g, 2, 1.4, 0.5, 1.3, p, zone);
       place(g, wx, z, left ? Math.PI / 2 : -Math.PI / 2, 2, 0.5);
     }
   }
 }
-ZONES.forEach(buildZone);
+ZONES.forEach((zn) => { garmentScale = zn.id === 'kids' ? 0.74 : 1; buildZone(zn); garmentScale = 1; });
 
 // 후면: 벽면 집기, 계산대, 피팅룸
 {
@@ -672,7 +728,7 @@ ZONES.forEach(buildZone);
     const zone = ZONES.find((zn) => x >= zn.x0 && x < zn.x1) ?? null;
     const zp = zone ? PRODUCTS[zone.id] : backProds;
     const p = zp[(bi++ * 5) % zp.length];
-    const g = makeWallBay(colorsOf(p, pal), Math.round(x));
+    const g = makeWallBay(colorsOf(p, pal), Math.round(x), p);
     productFrame(g, p, 0.7, 0, 3.35, -0.2);
     hitbox(g, 2, 1.4, 0.5, 1.3, p, zone);
     place(g, x, zB + t + 0.3, 0, 2, 0.5);
@@ -694,6 +750,8 @@ ZONES.forEach(buildZone);
   // 입구 앞 웰컴 조명
   const L = new THREE.PointLight(0xfff1e0, 40, 14, 2); L.position.set(0, B.ceiling - 0.4, 11.5); scene.add(L);
 }
+
+buildGarmentInstances();
 
 // ───────────────────────── controls / movement ─────────────────────────
 const controls = new PointerLockControls(camera, document.body);
