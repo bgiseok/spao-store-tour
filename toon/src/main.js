@@ -24,7 +24,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdcefff, 55, 150);
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 400);
+// 높은 고정 시점 + 좁은 화각(망원) → 동글동글 디오라마 구도
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, 500);
 
 // 하늘 돔 (그라데이션 + 해/달 원반)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
@@ -127,6 +128,37 @@ scene.add(clerk.root);
 world.interactables.push(clerk.root);
 colliders.push({ minX: 6.4, maxX: 7.2, minZ: 4.1, maxZ: 4.9 });
 
+// ───────── 굴러가는 세상(곡면) ─────────
+// 화면 위쪽(먼 곳)일수록 지면이 아래로 휘어 지평선이 둥글게 넘어감. 그림자 계산은 그대로 두고 화면 위치만 휨
+const curve = { uCurveC: { value: new THREE.Vector3() }, uCurveK: { value: 0.0075 } };
+const CURVE_VERT = `
+  vec4 cwp = vec4( transformed, 1.0 );
+  #ifdef USE_BATCHING
+    cwp = batchingMatrix * cwp;
+  #endif
+  #ifdef USE_INSTANCING
+    cwp = instanceMatrix * cwp;
+  #endif
+  cwp = modelMatrix * cwp;
+  float cdz = cwp.z - uCurveC.z, cdx = cwp.x - uCurveC.x;
+  cwp.y -= cdz * cdz * uCurveK + cdx * cdx * uCurveK * 0.25;
+  vec4 mvPosition = viewMatrix * cwp;
+  gl_Position = projectionMatrix * mvPosition;
+`;
+function curveMaterial(m) {
+  if (!m || m.userData.curved || m.isShaderMaterial) return;
+  m.userData.curved = true;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev?.call(m, sh, r);
+    Object.assign(sh.uniforms, curve);
+    sh.vertexShader = 'uniform vec3 uCurveC;\nuniform float uCurveK;\n' + sh.vertexShader.replace('#include <project_vertex>', CURVE_VERT);
+  };
+  m.customProgramCacheKey = () => 'curved';
+  m.needsUpdate = true;
+}
+function curveAll() { scene.traverse((o) => { if (o.material) [].concat(o.material).forEach(curveMaterial); }); }
+
 // 정적 메쉬 병합 → 드로우콜 감소, 그림자는 시간대 바뀔 때만 다시 그림
 const mergeInfo = mergeStatic(scene);
 renderer.shadowMap.autoUpdate = false;
@@ -199,20 +231,11 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-// 카메라 궤도 (드래그·휠)
-let camYaw = 0, camPitch = 0.42, camDist = 8.5;
-let dragId = null, lastX = 0, lastY = 0;
-canvas.addEventListener('pointerdown', (e) => {
-  if (TOUCH && e.clientX < innerWidth * 0.45) return; // 왼쪽은 조이스틱
-  dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== dragId) return;
-  camYaw -= (e.clientX - lastX) * 0.006; camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004, 0.12, 1.15);
-  lastX = e.clientX; lastY = e.clientY;
-});
-canvas.addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragId = null; });
-canvas.addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4.5, 14); }, { passive: true });
+// 카메라: 회전 없이 고정된 위쪽 시점. 휠·핀치로 거리만 조절
+const camYaw = 0;
+let camPitch = 0.5;
+let camDist = 21;
+canvas.addEventListener('wheel', (e) => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.02, 15, 28); }, { passive: true });
 
 // 터치 조이스틱
 const joy = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
@@ -255,7 +278,7 @@ function collide(p) {
     }
   }
   // 바깥 경계
-  const bx = 40, bz0 = -30, bz1 = 46;
+  const bx = 40, bz0 = BLD.z0 - 1.2, bz1 = 46; // 매장 뒤로는 못 감 (고정 시점에서 가려지므로)
   p.x = THREE.MathUtils.clamp(p.x, -bx, bx); p.z = THREE.MathUtils.clamp(p.z, bz0, bz1);
 }
 const tmpV = new THREE.Vector3();
@@ -305,21 +328,17 @@ let camInit = false;
 function updateCamera(dt) {
   const p = player.root.position;
   const inside = world.insideStore(p.x, p.z);
-  const dist = inside ? Math.min(camDist, 5.2) : camDist;
-  const tgt = tmpV.set(p.x, 1.45 + p.y * 0.5, p.z);
-  const off = new THREE.Vector3(Math.sin(camYaw) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(camYaw) * Math.cos(camPitch));
-  let d = dist;
-  // 벽 뒤로 카메라가 들어가지 않게: 바깥에선 건물, 안에선 실내 상자 안으로
-  for (let s = 0.6; s <= dist; s += 0.25) {
-    const q = tgt.clone().addScaledVector(off, s);
-    const inB = q.x > BLD.x0 - 0.5 && q.x < BLD.x1 + 0.5 && q.z > BLD.z0 - 0.5 && q.z < BLD.z1 + 0.5 && q.y < BLD.top + 0.6;
-    if (inside ? !(q.x > BLD.x0 + 0.6 && q.x < BLD.x1 - 0.6 && q.z > BLD.z0 + 0.6 && q.z < BLD.z1 - 0.3 && q.y < BLD.h - 0.35) : inB) { d = Math.max(0.8, s - 0.3); break; }
-  }
-  const want = tgt.clone().addScaledVector(off, d);
-  const k = camInit ? Math.min(1, dt * 8) : 1;
+  world.roof.visible = !inside; // 매장 안에선 지붕을 걷어내 위에서 내려다봄
+  const dist = inside ? Math.min(camDist, 18) : camDist;
+  const tgt = tmpV.set(p.x, 0.8, p.z - 1.2); // 캐릭터보다 살짝 앞을 봄
+  camPitch += ((inside ? 0.78 : 0.5) - camPitch) * Math.min(1, dt * 4); // 실내는 더 내려다봄
+  const off = new THREE.Vector3(0, Math.sin(camPitch), Math.cos(camPitch));
+  const want = tgt.clone().addScaledVector(off, dist);
+  const k = camInit ? Math.min(1, dt * 6) : 1;
   camPos.lerp(want, k); camTarget.lerp(tgt, k); camInit = true;
   camera.position.copy(camPos); camera.lookAt(camTarget);
   sky.position.copy(camera.position);
+  curve.uCurveC.value.copy(camTarget);
 }
 
 // ───────── 상호작용 ─────────
@@ -394,6 +413,7 @@ addEventListener('resize', () => {
 });
 const clock = new THREE.Clock();
 let lastZone = '';
+curveAll();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   move(dt);
@@ -403,11 +423,10 @@ renderer.setAnimationLoop(() => {
   updateSnow(dt, t, player.root.position);
   updateFocus();
   updateBubble(dt);
-  if (!started) camYaw = Math.sin(t * 0.15) * 0.35; // 시작 화면에서 살짝 둘러보기
   const zn = zoneAt(player.root.position.x, player.root.position.z);
   if (zn !== lastZone) { zonePill.textContent = zn; lastZone = zn; }
   renderer.render(scene, camera);
 });
 document.getElementById('loading')?.remove();
 
-window.village = { scene, camera, renderer, player, setPeriod, mergeInfo, teleport: (x, z, yaw = 0) => { player.root.position.set(x, 0, z); camYaw = yaw; camInit = false; } };
+window.village = { scene, camera, renderer, player, setPeriod, mergeInfo, teleport: (x, z) => { player.root.position.set(x, 0, z); camInit = false; } };
