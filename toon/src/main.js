@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { ZONES } from '../../src/config.js';
 import { PRODUCTS } from '../../src/products.js';
 import { mergeStatic } from '../../src/optimize.js';
-import { T, rbox, shade, at, outline, dotTex } from './kit.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { T, dotTex, canvasTex } from './kit.js';
 import { buildWorld, BLD } from './world.js';
 import { PERIODS, periodForHour, createTimeOfDay } from './time.js';
 
@@ -71,57 +72,82 @@ const colliders = world.colliders;
 
 // ───────── 캐릭터 ─────────
 const blobMat = new THREE.MeshBasicMaterial({ map: dotTex(0.2), color: 0x1d2440, transparent: true, opacity: 0.35, depthWrite: false });
-function makeBuddy({ skin = 0xffe0c8, hat = 0xe0313f, sweater = 0x2e9d5b, pants = 0x3b4a6b, scarf = 0xffffff, hair = 0x5a3a2a } = {}) {
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  const torso = at(body, outline(shade(new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.22, 6, 14), T(sweater))), 1.07), 0, 0.62, 0);
-  torso.scale.set(1, 1, 0.9);
-  // 스웨터 무늬 줄
-  at(body, shade(new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.035, 6, 20), T(0xffffff))), 0, 0.62, 0).rotation.x = Math.PI / 2;
-  const sc = at(body, shade(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.07, 8, 16), T(scarf))), 0, 0.86, 0); sc.rotation.x = Math.PI / 2;
-  const head = new THREE.Group(); head.position.y = 1.2; body.add(head);
-  at(head, outline(shade(new THREE.Mesh(new THREE.SphereGeometry(0.4, 24, 18), T(skin))), 1.05), 0, 0, 0);
-  const hairM = T(hair);
-  const hb = at(head, shade(new THREE.Mesh(new THREE.SphereGeometry(0.41, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM)), 0, 0.02, -0.03); hb.rotation.x = -0.25;
-  const eyeM = T(0x2b2222);
-  for (const x of [-0.14, 0.14]) {
-    const e = at(head, new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), eyeM), x, 0.02, 0.37); e.scale.set(1, 1.35, 0.6);
-    at(head, new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), T(0xffffff)), x + 0.015, 0.05, 0.4);
-    const ch = at(head, new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), T(0xff9aa8)), x * 1.65, -0.1, 0.33); ch.scale.set(1, 0.6, 0.4);
+
+// ───────── 캐릭터: 스파오 곰돌이 '우디' (blender/build_woody.py) ─────────
+const woodyGLB = await new GLTFLoader().loadAsync('../assets/toon/woody.glb');
+// 부드러운 천·털 재질 (외곽선·딱딱한 셀 명암 없이, 원단 광택(sheen)으로 보송하게)
+const texCanvas = (w, h, draw, rx = 1, ry = 1) => {
+  const t = canvasTex(w, h, draw); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return t;
+};
+const knitTex = texCanvas(256, 256, (x, w, h) => {
+  x.fillStyle = '#a9a9a9'; x.fillRect(0, 0, w, h);
+  const cw = w / 8, ch = h / 8;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const cx = c * cw + cw / 2, cy = r * ch + ch / 2;
+    for (const s of [-1, 1]) {
+      x.save(); x.translate(cx + s * cw * 0.2, cy); x.rotate(s * 0.55);
+      const g = x.createLinearGradient(0, -ch * 0.5, 0, ch * 0.5); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#d2d2d2');
+      x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, cw * 0.2, ch * 0.5, 0, 0, Math.PI * 2); x.fill(); x.restore();
+    }
   }
-  at(head, new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), T(0xf6b49a)), 0, -0.05, 0.4);
-  // 산타 비니
-  const hatM = T(hat);
-  const cap = at(head, outline(shade(new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.55, 18), hatM)), 1.05), 0, 0.42, -0.04); cap.rotation.x = -0.35;
-  at(head, shade(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.08, 8, 22), T(0xffffff))), 0, 0.22, 0).rotation.x = Math.PI / 2 - 0.15;
-  at(head, shade(new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), T(0xffffff))), 0, 0.64, -0.25);
-  // 팔다리 (관절 피벗)
-  const limb = (x, y, len, r, mat) => {
-    const piv = new THREE.Group(); piv.position.set(x, y, 0); body.add(piv);
-    at(piv, shade(new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), mat)), 0, -len / 2 - r * 0.4, 0);
-    return piv;
-  };
-  const armL = limb(-0.33, 0.8, 0.22, 0.08, T(sweater)), armR = limb(0.33, 0.8, 0.22, 0.08, T(sweater));
-  for (const a of [armL, armR]) at(a, new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), T(skin)), 0, -0.38, 0);
-  const legL = limb(-0.12, 0.38, 0.16, 0.09, T(pants)), legR = limb(0.12, 0.38, 0.16, 0.09, T(pants));
-  for (const l of [legL, legR]) { const b = at(l, rbox(0.2, 0.12, 0.28, 0.05, T(0x6b3e2a)), 0, -0.36, 0.04); b.castShadow = true; }
-  // 그림자 지도는 한 번만 그리므로, 캐릭터는 발밑 동그란 그림자로 대신
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), blobMat);
-  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03; root.add(blob);
-  root.scale.setScalar(1.3); // 소품 대비 캐릭터를 크게 (동글동글 비율)
-  root.userData.dynamic = true;
-  return { root, body, head, armL, armR, legL, legR };
+}, 18, 10);
+const ribTex = texCanvas(64, 16, (x, w, h) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#cfcfcf' : '#ffffff'; x.fillRect(i * 8, 0, 8, h); } }, 6, 1);
+const furTex = texCanvas(256, 256, (x, w, h) => {
+  x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const v = 205 + Math.random() * 50 | 0; x.strokeStyle = `rgb(${v},${v},${v})`; x.lineWidth = 1.4;
+    const px = Math.random() * w, py = Math.random() * h, a = Math.random() * Math.PI * 2, l = 3 + Math.random() * 5;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+  }
+}, 6, 4);
+const woodyMats = new Map();
+function woodyMat(name, color) {
+  const key = name + color.getHex();
+  if (woodyMats.has(key)) return woodyMats.get(key);
+  const soft = (map, sheen = 1) => new THREE.MeshPhysicalMaterial({ color, map, roughness: 1, metalness: 0, sheen, sheenRoughness: 0.45, sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.55) });
+  let m;
+  if (/^(fur|pad)/.test(name)) m = soft(furTex);
+  else if (name === 'sweater') m = soft(knitTex, 0.25);
+  else if (name === 'sweaterRib') m = soft(ribTex, 0.25);
+  else if (/^(felt|hat)/.test(name)) m = soft(null, 0.8);
+  else if (name === 'eyeHi') m = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  else if (name === 'ink') m = new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0 });
+  else m = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0 });
+  woodyMats.set(key, m);
+  return m;
 }
 
-const player = makeBuddy();
+function makeWoody({ sweater = null, hat = true } = {}) {
+  const root = new THREE.Group();
+  const body = new THREE.Group(); root.add(body);
+  const w = woodyGLB.scene.getObjectByName('Woody').clone(true);
+  body.add(w);
+  const meshes = []; w.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  meshes.forEach((o) => {
+    const src = o.material;
+    let col = src.color.clone();
+    if (sweater && src.name === 'sweater') col = new THREE.Color(sweater);
+    if (sweater && src.name === 'sweaterRib') col = new THREE.Color(sweater).multiplyScalar(0.8);
+    o.material = woodyMat(src.name, col);
+    o.castShadow = o.receiveShadow = false; // 그림자 지도는 한 번만 그리므로 발밑 그림자로 대신
+  });
+  const get = (n) => w.getObjectByName(n);
+  const hatObj = get('Woody_Hat'); if (hatObj) hatObj.visible = hat;
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), blobMat);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03; root.add(blob);
+  root.scale.setScalar(1.5);
+  root.userData.dynamic = true;
+  return { root, body, blob, head: get('Woody_Head'), armL: get('Woody_ArmL'), armR: get('Woody_ArmR'), legL: get('Woody_LegL'), legR: get('Woody_LegR') };
+}
+
+const player = makeWoody();
 const START = { x: 0, z: 24 };
 player.root.position.set(START.x, 0, START.z);
 player.root.rotation.y = Math.PI;
 scene.add(player.root);
 
 // 점원 (계산대 앞) — 말 걸 수 있음
-const clerk = makeBuddy({ hat: 0xe0313f, sweater: 0xe0313f, pants: 0x2b2b38, hair: 0x2b1d14, skin: 0xffd9bf });
+const clerk = makeWoody({ sweater: 0xd6323e, hat: false }); // 점원 우디: 스파오 빨간 니트
 clerk.root.position.set(6.8, 0, 4.5); clerk.root.rotation.y = Math.PI * 0.85;
 clerk.root.userData = { dynamic: true, talk: ['메리 크리스마스! 🎄', '어서 오세요, 스파오입니다!', '연말 특가 상품도 둘러보세요 ✨'] };
 scene.add(clerk.root);
@@ -154,7 +180,8 @@ function curveMaterial(m) {
     Object.assign(sh.uniforms, curve);
     sh.vertexShader = 'uniform vec3 uCurveC;\nuniform float uCurveK;\n' + sh.vertexShader.replace('#include <project_vertex>', CURVE_VERT);
   };
-  m.customProgramCacheKey = () => 'curved';
+  const pk = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => 'curved|' + pk();
   m.needsUpdate = true;
 }
 function curveAll() { scene.traverse((o) => { if (o.material) [].concat(o.material).forEach(curveMaterial); }); }
@@ -310,7 +337,7 @@ function move(dt) {
   // 점프
   vy -= 18 * dt; py = Math.max(0, py + vy * dt); if (py === 0) vy = 0;
   p.y = py;
-  player.root.children.at(-1).position.y = 0.03 - py;
+  player.blob.position.y = (0.03 - py) / 1.5;
   // 걷기 애니메이션
   walkPhase += speedNow * dt * 2.6;
   const sw = Math.min(1, speedNow / 3.8);
@@ -325,7 +352,9 @@ function move(dt) {
 // ───────── 카메라 ─────────
 const camPos = new THREE.Vector3(), camTarget = new THREE.Vector3();
 let camInit = false;
+let debugCam = null; // 콘솔: village.debugCam([x,y,z],[tx,ty,tz]) 로 카메라 고정
 function updateCamera(dt) {
+  if (debugCam) { camera.position.fromArray(debugCam[0]); camera.lookAt(...debugCam[1]); sky.position.copy(camera.position); curve.uCurveC.value.fromArray(debugCam[1]); return; }
   const p = player.root.position;
   const inside = world.insideStore(p.x, p.z);
   world.roof.visible = !inside; // 매장 안에선 지붕을 걷어내 위에서 내려다봄
@@ -429,4 +458,4 @@ renderer.setAnimationLoop(() => {
 });
 document.getElementById('loading')?.remove();
 
-window.village = { scene, camera, renderer, player, setPeriod, mergeInfo, teleport: (x, z) => { player.root.position.set(x, 0, z); camInit = false; } };
+window.village = { scene, camera, renderer, player, setPeriod, mergeInfo, zoom: (d) => { camDist = d; }, debugCam: (p, t) => { debugCam = p ? [p, t] : null; }, teleport: (x, z) => { player.root.position.set(x, 0, z); camInit = false; } };
