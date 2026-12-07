@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { T, rbox, shade, at, canvasTex, labelTex, outline, rnd, range, FONT, dotTex } from './kit.js';
+import { buildTerrain, heightAt, onTerrace, edgeDist, pathDist, POND } from './terrain.js';
 
 export const BLD = { x0: -10, x1: 10, z0: -8, z1: 6, h: 4.6, top: 8.2, wall: 0.35, door: 1.7 };
 const C = {
@@ -51,9 +52,10 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
   }
 
   // ───────── 바닥: 눈밭 + 자갈 광장 + 디딤돌 길 ─────────
-  const ground = shade(new THREE.Mesh(new THREE.CircleGeometry(160, 64), new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.groundSnow, roughness: 1 })), false, true);
-  ground.rotation.x = -Math.PI / 2; scene.add(ground);
-  const plaza = shade(new THREE.Mesh(new THREE.PlaneGeometry(32, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.cobble, roughness: 1 })), false, true);
+  // 지형: 촘촘한 격자 + 둘레 절벽 단 (terrain.js) — 휨 셰이더가 고르게 먹도록
+  const snowTile = TEX.snow.clone(); snowTile.wrapS = snowTile.wrapT = THREE.RepeatWrapping; snowTile.needsUpdate = true;
+  buildTerrain(scene, snowTile);
+  const plaza = shade(new THREE.Mesh(new THREE.PlaneGeometry(32, 24, 32, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.cobble, roughness: 1 })), false, true);
   plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, 0.01, 18); scene.add(plaza);
   for (let z = 6.9; z < 34; z += 0.9) for (const x of [-0.85, 0.05, 0.9]) {
     if (rnd() < 0.12) continue;
@@ -120,27 +122,52 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
   for (let i = 0; i < 16; i++) { const side = i % 2 ? 1 : -1; prop('Bush', side * range(13.2, 15.2), range(8, 30), range(0, 6.28), range(0.8, 1.3)); }
   for (let i = 0; i < 10; i++) { const side = i % 2 ? 1 : -1; const m = prop('SnowMound', side * range(12.5, 15.5), range(8, 31), range(0, 6.28), 1); m.scale.set(range(0.7, 1.4), range(0.6, 1.0), range(0.7, 1.4)); }
 
-  // ───────── 숲 + 먼 언덕 ─────────
+  // ───────── 숲: 절벽 단 위 + 마을 가장자리 (지형 높이에 맞춤) ─────────
   const placed = [];
-  const ok = (x, z) => {
-    if (x > -18 && x < 18 && z > -12 && z < 34) return false; // 매장·광장
-    if (Math.abs(x) < 3.5 && z > 30) return false;              // 정면 길
-    for (const [px, pz] of placed) if ((px - x) ** 2 + (pz - z) ** 2 < 9) return false;
-    return true;
-  };
+  const free = (x, z, gap) => { for (const [px, pz, pg] of placed) if ((px - x) ** 2 + (pz - z) ** 2 < (gap + pg) ** 2) return false; return true; };
+  const inVillage = (x, z) => edgeDist(x, z) < -0.3;
+  const blocked = (x, z) =>
+    (x > -18 && x < 18 && z > -12 && z < 34) ||                // 매장·광장
+    pathDist(x, z) < 2.6 ||                                     // 발자국 길
+    Math.hypot(x - POND.x, z - POND.z) < POND.r + 2.2;          // 연못
   let tries = 0;
-  while (placed.length < 170 && tries++ < 5000) {
-    const a = range(0, Math.PI * 2), r = range(19, 80), x = Math.cos(a) * r, z = Math.sin(a) * r + 8;
-    if (!ok(x, z)) continue;
-    placed.push([x, z]);
-    const near = Math.hypot(x, z - 10) < 30, s = range(0.85, 1.5), k = rnd();
-    prop(k < 0.18 ? 'RoundTree' : near ? (k < 0.6 ? 'PineA' : 'PineB') : 'PineLow', x, z, range(0, 6.28), s);
-    if (Math.hypot(x, z - 8) < 34) box2(x - 0.45 * s, x + 0.45 * s, z - 0.45 * s, z + 0.45 * s);
+  while (placed.length < 260 && tries++ < 9000) {
+    const x = range(-88, 88), z = range(-70, 85);
+    if (Math.hypot(x, (z - 12) * 0.9) > 88) continue;
+    if (blocked(x, z)) continue;
+    const vil = inVillage(x, z);
+    if (vil && edgeDist(x, z) < -9) continue;                   // 마을 안쪽은 가장자리 띠에만
+    if (!vil && !onTerrace(x, z)) continue;                     // 절벽 면에는 안 심음
+    const s = range(0.85, 1.45), gap = 1.3 * s;
+    if (!free(x, z, gap)) continue;
+    placed.push([x, z, gap]);
+    const far = Math.hypot(x, z - 10) > 55, k = rnd();
+    const kind = k < 0.16 ? 'RoundTree' : far ? (k < 0.6 ? 'PineLow' : 'PineB') : (k < 0.6 ? 'PineA' : 'PineB');
+    prop(kind, x, z, range(0, 6.28), s, scene, heightAt(x, z) - 0.05);
+    if (vil) box2(x - 0.45 * s, x + 0.45 * s, z - 0.45 * s, z + 0.45 * s);
   }
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + range(-0.1, 0.1), r = range(95, 130);
-    const h = at(scene, shade(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.MeshStandardMaterial({ color: 0xe8eef8, map: TEX.groundSnow, roughness: 1 })), false, true), Math.cos(a) * r, -range(4, 10), Math.sin(a) * r);
-    h.scale.set(range(25, 40), range(14, 24), range(25, 40));
+  // 절벽 단 위 눈 더미·바위
+  for (let i = 0, n = 0; i < 400 && n < 50; i++) {
+    const x = range(-80, 80), z = range(-60, 80);
+    if (inVillage(x, z) || !onTerrace(x, z)) continue;
+    n++;
+    const m = prop(rnd() < 0.5 ? 'SnowMound' : 'Stone' + 'ABC'[Math.floor(rnd() * 3)], x, z, range(0, 6.28), rnd() < 0.5 ? range(1.2, 2.2) : range(2, 3.5), scene, heightAt(x, z) - 0.1);
+    m.scale.y *= range(0.6, 1);
+  }
+  // 연못 둘레: 바위 + 눈 더미 + 작은 소나무
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * Math.PI * 2 + range(-0.1, 0.1), r = POND.r + range(0.3, 0.9);
+    const x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r;
+    if (pathDist(x, z) < 1.4) continue;
+    if (i % 3 === 0) { const m = prop('SnowMound', x, z, range(0, 6.28), range(0.7, 1.1)); m.scale.y *= 0.6; }
+    else prop('Stone' + 'ABC'[i % 3], x, z, range(0, 6.28), range(1.4, 2.4));
+  }
+  for (const [dx, dz] of [[-8, -3], [-7.5, 4], [5, -7.5], [-3, 8.5]]) {
+    const x = POND.x + dx, z = POND.z + dz; prop('PineA', x, z, range(0, 6), range(0.9, 1.2)); box2(x - 0.5, x + 0.5, z - 0.5, z + 0.5);
+  }
+  // 길가 가로등 (저녁 불빛)
+  for (const [x, z] of [[-1.8, 38], [-12, 45.2], [-24, 39], [10, 45.6], [28, 40]]) {
+    prop('Lamp', x, z, 0); pool(x, z, 3, 0xffc57a, 1, 1, 0.5); box2(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
   }
 
   // ───────── 전구 (트리·매장·가로등) ─────────
