@@ -68,7 +68,8 @@ scene.add(hemi);
 await document.fonts.load('80px "Jua"').catch(() => {});
 const logo = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = '../assets/spao-logo.svg'; });
 const village = await new GLTFLoader().loadAsync('../assets/toon/village.glb');
-const world = buildWorld(scene, { ZONES, PRODUCTS, logo, village });
+const store = await new GLTFLoader().loadAsync('../assets/toon/store.glb');
+const world = buildWorld(scene, { ZONES, PRODUCTS, logo, village, store });
 const colliders = world.colliders;
 
 // ───────── 캐릭터 ─────────
