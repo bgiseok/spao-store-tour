@@ -69,7 +69,8 @@ await document.fonts.load('80px "Jua"').catch(() => {});
 const logo = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = '../assets/spao-logo.svg'; });
 const village = await new GLTFLoader().loadAsync('../assets/toon/village.glb');
 const store = await new GLTFLoader().loadAsync('../assets/toon/store.glb');
-const world = buildWorld(scene, { ZONES, PRODUCTS, logo, village, store });
+const outfits = await new GLTFLoader().loadAsync('../assets/toon/outfits.glb');
+const world = buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfits });
 const colliders = world.colliders;
 
 // ───────── 캐릭터 ─────────
@@ -418,9 +419,10 @@ const card = document.getElementById('card');
 const cardOpen = () => !card.hidden;
 function openCard(p, zone) {
   card.querySelector('.img').style.backgroundImage = p.image ? `url("../${p.image}")` : '';
+  card.querySelector('.img').hidden = !p.image;
   card.querySelector('.tag').textContent = `${zone.label} · ${p.category || ''}`;
   card.querySelector('.name').textContent = p.name;
-  const pr = (p.price || 0).toLocaleString('ko-KR') + '원';
+  const pr = p.price ? p.price.toLocaleString('ko-KR') + '원' : '매장 전시 상품';
   card.querySelector('.price').innerHTML = p.dcRate > 0 && p.orgPrice > p.price ? `<s>${p.orgPrice.toLocaleString('ko-KR')}원</s> <b>${p.dcRate}%</b> ${pr}` : pr;
   card.querySelector('.colors').innerHTML = (p.colors || []).map((c) => `<i style="background:${c}"></i>`).join('');
   const a = card.querySelector('.link'); a.href = p.url || 'https://www.spao.com'; a.hidden = !p.url;

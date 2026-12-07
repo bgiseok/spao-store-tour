@@ -13,7 +13,7 @@ const C = {
 };
 const ZONE_TINT = ['#ffb3c1', '#9cc8f2', '#ffd36e', '#b8e0a8', '#d7b8f0'];
 
-export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
+export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfits }) {
   const colliders = [];       // 2D 충돌 상자 {minX,maxX,minZ,maxZ}
   const interactables = [];   // 다가가 E 로 볼 수 있는 것
   const glow = [];            // 시간대별 밝기 조절: {mat, base, on}
@@ -62,6 +62,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
 
   // ───────── 매장 ─────────
   buildStore();
+  if (outfits) puffers();
 
   // ───────── 크리스마스 트리 (Blender 모델) ─────────
   const TX = -7.2, TZ = 13.5;
@@ -145,7 +146,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
   // ───────── 전구 (트리·매장·가로등) ─────────
   const bulbSets = [];
   bulbSets.push(bulbs(bulbPts, [0xff4d5e, 0xffd24a, 0x56d67a, 0x58b2ff, 0xffffff, 0xff8ad8], 0.075));
-  bulbSets.push(bulbs(storeBulbs(), [0xffcf6e, 0xff4d5e, 0x56d67a, 0x58b2ff], 0.085));
+  bulbSets.push(bulbs(storeBulbs(), [0xffcf6e, 0xff4d5e, 0x56d67a, 0x58b2ff], 0.085, roof));
 
   // 매장 창문 앞 불빛
   for (const x of [-5.7, 0, 5.7]) pool(x, BLD.z1 + 1.6, 3.4, 0xffd59a, 1.2, 0.7, 0.6);
@@ -197,6 +198,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
     };
     place('StoreShell', S, true);
     place('StoreRoof', roof, false);
+    place('StoreFront', roof, true);
     // 충돌: 벽 + 문 옆 화분
     box2(x0, x1, z0, z0 + t); box2(x0, x0 + t, z0, z1); box2(x1 - t, x1, z0, z1);
     for (const s of [-1, 1]) {
@@ -208,7 +210,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
     windowGlow = new THREE.MeshStandardMaterial({ roughness: 0.2, color: 0xbfe6ff, transparent: true, opacity: 0.32, emissive: 0xffd99a, emissiveIntensity: 0.05, depthWrite: false });
     for (const s of [-1, 1]) {
       const g = new THREE.Mesh(new THREE.PlaneGeometry(winX1 - winX0, 2.8), windowGlow);
-      g.position.set(s * (winX0 + winX1) / 2, 2.1, z1 - 0.12); S.add(g);
+      g.position.set(s * (winX0 + winX1) / 2, 2.1, z1 - 0.12); roof.add(g);
     }
     // 간판 로고 (Blender 간판판 흰 면 위에 붙임)
     const signTex = canvasTex(1024, 360, (x, w, hh) => {
@@ -278,6 +280,46 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
     roof.traverse((o) => { if (o.isMesh) o.castShadow = false; });
   }
 
+  // ─────────── 대표 상품 3D 모형: 푸퍼 3종 (blender/build_outfits.py → outfits.glb) ───────────
+  // 창가 안쪽에 마네킹으로 세워 광장에서도 보이게. 다가가서 E 로 상품 카드.
+  function puffers() {
+    const find = (id) => Object.values(PRODUCTS).flat().find((p) => p.id === id);
+    const zoneOf = (id) => ZONES.find((z) => z.id === id) || ZONES[0];
+    const basic = { name: '베이직 푸퍼', category: '아우터 · 매장 전시', colors: ['#2b3a55', '#111111', '#b8bab9', '#8d5c33'] };
+    const LINEUP = [
+      // [모델, 겉감 색, x, z, 회전, 상품, 구역]
+      ['PufferThin', '#b8bab9', -7.75, 4.55, 0.25, find('2607013428'), 'women'],
+      ['PufferPastel', '#cfc6f2', -4.9, 4.65, -0.1, find('2607013225'), 'kids'],
+      ['PufferBasic', '#2b3a55', -3.3, 4.4, -0.3, basic, 'men'],
+      ['PufferThin', '#e36c9d', 3.55, 4.6, 0.2, find('2607013231'), 'kids'],
+      ['PufferPastel', '#f3ead2', 4.95, 4.75, -0.1, find('2607013225'), 'kids'],
+    ];
+    const look = {
+      PufferThin: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.5, sheen: 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.5) }),
+      PufferPastel: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.18, iridescence: 0.7, iridescenceIOR: 1.6 }),
+      PufferBasic: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.78, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.35) }),
+    };
+    for (const [name, col, x, z, ry, product, zid] of LINEUP) {
+      const src = outfits.scene.getObjectByName(name);
+      if (!src) continue;
+      const o = src.clone(true);
+      const shell = look[name](col);
+      const trim = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.82), roughness: 0.9 });
+      const zip = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.7), roughness: 0.4, metalness: 0.2 });
+      o.traverse((m) => {
+        if (!m.isMesh) return;
+        const n = m.material.name;
+        m.material = n === 'shell' ? shell : n === 'cuff' ? trim : n === 'zip' ? zip
+          : n === 'form' ? T(0xf3e6d4) : n === 'pole' ? T(C.woodDark) : n === 'base' ? T(C.wood) : m.material;
+        m.castShadow = true; m.receiveShadow = true;
+      });
+      o.position.set(x, 0.02, z); o.rotation.y = ry; o.scale.setScalar(1.05);
+      if (product) { o.userData = { product, zone: zoneOf(zid) }; interactables.push(o); }
+      scene.add(o);
+      box2(x - 0.42, x + 0.42, z - 0.42, z + 0.42);
+    }
+  }
+
   function productBoard(p, zone, slot, tint) {
     const g = new THREE.Group();
     g.position.set(slot.x, slot.y, slot.z); g.rotation.y = slot.ry; g.scale.setScalar(slot.s);
@@ -305,7 +347,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
     return pts;
   }
   // 전구: 알맹이 + 빛무리(가산 혼합) 두 겹. setLevel 로 밤낮 밝기
-  function bulbs(points, colors, size) {
+  function bulbs(points, colors, size, parent = scene) {
     const n = points.length;
     const core = new THREE.InstancedMesh(new THREE.SphereGeometry(size, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
     const halo = new THREE.InstancedMesh(new THREE.SphereGeometry(size * 2.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), n);
@@ -314,7 +356,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store }) {
       o.position.copy(p); o.updateMatrix(); core.setMatrixAt(i, o.matrix); halo.setMatrixAt(i, o.matrix);
       const c = new THREE.Color(colors[i % colors.length]); base.push(c); core.setColorAt(i, c); halo.setColorAt(i, c); phase.push(rnd() * 10);
     });
-    scene.add(core, halo);
+    parent.add(core, halo);
     let level = 0;
     return {
       setLevel(f) { level = f; halo.material.opacity = 0.06 + 0.3 * f; },

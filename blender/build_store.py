@@ -3,6 +3,7 @@
 #   실행: Blender -b --factory-startup -P blender/build_store.py
 #   결과: assets/toon/store.glb (+ blender/store.blend)
 #   StoreShell : 벽·기단·창틀·차양·문틀·화분·랜턴·화환·실내 벽 마감
+#   StoreFront : 정면 벽·창틀·차양·문틀·화환·랜턴 (실내에선 숨김)
 #   StoreRoof  : 빨간 윗단(골강판)·눈 지붕·고드름·간판판·천장·천장등 (실내에선 숨김)
 # 치수는 toon/src/world.js 의 BLD 와 같음 (three.js 좌표: x 좌우, y 위, +z 정면)
 #   x -10~10, z -8~6, 1층 높이 4.6, 윗단 꼭대기 8.2, 문 폭 ±1.7, 창 x 2.6~8.8 / 높이 0.7~3.5
@@ -213,7 +214,14 @@ for (x0, x1, z0, z1) in [(X0 + T, X1 - T, Z0 + T, Z0 + T + 0.06), (X0 + T, X0 + 
 for s in (-1, 1):  # 정면 안쪽
     for (a, b) in (sorted((s * DOOR, s * WX0)), sorted((s * WX1, s * (X1 - T)))):
         S.append(box3(CREAM, a, b, 0.02, H - 0.02, Z1 - T - IN, Z1 - T, 0))
-asset('StoreShell', S)
+# 정면 파사드는 따로 (실내에 있을 땐 지붕과 함께 숨겨 위에서 진열이 보이게)
+F, B = [], []
+for o in S:
+    apply_all(o)
+    zmin = min(-(o.matrix_world @ Vector(c)).y for c in o.bound_box)  # three.js z 최솟값
+    (F if zmin >= Z1 - T - 0.06 else B).append(o)
+asset('StoreShell', B)
+asset('StoreFront', F)
 
 # ═════════════════════════ 2. 지붕·윗단 (StoreRoof) ═════════════════════════
 R = []
