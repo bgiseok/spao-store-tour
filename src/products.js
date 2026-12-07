@@ -18,7 +18,7 @@ export const PRODUCTS = {
         "#F0E601",
         "#8D5C33"
       ],
-      "image": "assets/products/2607013428.jpg",
+      "image": "assets/products/2607013428.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013428&lowerVendNo=LV26000002"
     },
     {
@@ -37,7 +37,7 @@ export const PRODUCTS = {
         "#00863E",
         "#03175E"
       ],
-      "image": "assets/products/2607012363.jpg",
+      "image": "assets/products/2607012363.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607012363&lowerVendNo=LV26000002"
     },
     {
@@ -55,7 +55,7 @@ export const PRODUCTS = {
         "#03175E",
         "#782482"
       ],
-      "image": "assets/products/2608017697.jpg",
+      "image": "assets/products/2608017697.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017697&lowerVendNo=LV26000002"
     },
     {
@@ -74,7 +74,7 @@ export const PRODUCTS = {
         "#00863E",
         "#782482"
       ],
-      "image": "assets/products/2611023355.jpg",
+      "image": "assets/products/2611023355.webp",
       "url": "https://www.spao.com/i/item?itemNo=2611023355&lowerVendNo=LV26000002"
     },
     {
@@ -89,7 +89,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#03175E"
       ],
-      "image": "assets/products/2608017166.jpg",
+      "image": "assets/products/2608017166.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017166&lowerVendNo=LV26000002"
     },
     {
@@ -107,7 +107,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#00863E"
       ],
-      "image": "assets/products/2609019372.jpg",
+      "image": "assets/products/2609019372.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609019372&lowerVendNo=LV26000002"
     },
     {
@@ -123,7 +123,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#03175E"
       ],
-      "image": "assets/products/2610023256.jpg",
+      "image": "assets/products/2610023256.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610023256&lowerVendNo=LV26000003"
     },
     {
@@ -140,7 +140,7 @@ export const PRODUCTS = {
         "#003989",
         "#03175E"
       ],
-      "image": "assets/products/2609020264.jpg",
+      "image": "assets/products/2609020264.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609020264&lowerVendNo=LV26000002"
     },
     {
@@ -159,7 +159,7 @@ export const PRODUCTS = {
         "#C30109",
         "#6D000A"
       ],
-      "image": "assets/products/2607012769.jpg",
+      "image": "assets/products/2607012769.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607012769&lowerVendNo=LV26000002"
     },
     {
@@ -175,7 +175,7 @@ export const PRODUCTS = {
         "#B8BAB9",
         "#D9C9A3"
       ],
-      "image": "assets/products/2610022563.jpg",
+      "image": "assets/products/2610022563.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610022563&lowerVendNo=LV26000002"
     },
     {
@@ -194,7 +194,7 @@ export const PRODUCTS = {
         "#003989",
         "#03175E"
       ],
-      "image": "assets/products/2611023447.jpg",
+      "image": "assets/products/2611023447.webp",
       "url": "https://www.spao.com/i/item?itemNo=2611023447&lowerVendNo=LV26000002"
     },
     {
@@ -210,7 +210,7 @@ export const PRODUCTS = {
         "#B8BAB9",
         "#111111"
       ],
-      "image": "assets/products/2610021759.jpg",
+      "image": "assets/products/2610021759.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610021759&lowerVendNo=LV26000002"
     },
     {
@@ -226,7 +226,7 @@ export const PRODUCTS = {
         "#003989",
         "#03175E"
       ],
-      "image": "assets/products/2605001818.jpg",
+      "image": "assets/products/2605001818.webp",
       "url": "https://www.spao.com/i/item?itemNo=2605001818&lowerVendNo=LV26000002"
     },
     {
@@ -241,7 +241,7 @@ export const PRODUCTS = {
         "#B8BAB9",
         "#111111"
       ],
-      "image": "assets/products/2607013529.jpg",
+      "image": "assets/products/2607013529.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013529&lowerVendNo=LV26000002"
     },
     {
@@ -257,7 +257,7 @@ export const PRODUCTS = {
         "#111111",
         "#8D5C33"
       ],
-      "image": "assets/products/2607013964.jpg",
+      "image": "assets/products/2607013964.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013964&lowerVendNo=LV26000002"
     },
     {
@@ -273,7 +273,7 @@ export const PRODUCTS = {
         "#F0E601",
         "#003989"
       ],
-      "image": "assets/products/2605001448.jpg",
+      "image": "assets/products/2605001448.webp",
       "url": "https://www.spao.com/i/item?itemNo=2605001448&lowerVendNo=LV26000002"
     }
   ],
@@ -294,7 +294,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#00863E"
       ],
-      "image": "assets/products/2610022967.jpg",
+      "image": "assets/products/2610022967.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610022967&lowerVendNo=LV26000002"
     },
     {
@@ -312,7 +312,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#00863E"
       ],
-      "image": "assets/products/2608015929.jpg",
+      "image": "assets/products/2608015929.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608015929&lowerVendNo=LV26000002"
     },
     {
@@ -330,7 +330,7 @@ export const PRODUCTS = {
         "#00863E",
         "#03175E"
       ],
-      "image": "assets/products/2608017735.jpg",
+      "image": "assets/products/2608017735.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017735&lowerVendNo=LV26000002"
     },
     {
@@ -349,7 +349,7 @@ export const PRODUCTS = {
         "#00863E",
         "#003989"
       ],
-      "image": "assets/products/2607012405.jpg",
+      "image": "assets/products/2607012405.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607012405&lowerVendNo=LV26000002"
     },
     {
@@ -367,7 +367,7 @@ export const PRODUCTS = {
         "#00863E",
         "#003989"
       ],
-      "image": "assets/products/2605001518.jpg",
+      "image": "assets/products/2605001518.webp",
       "url": "https://www.spao.com/i/item?itemNo=2605001518&lowerVendNo=LV26000002"
     },
     {
@@ -382,7 +382,7 @@ export const PRODUCTS = {
         "#111111",
         "#03175E"
       ],
-      "image": "assets/products/2610021752.jpg",
+      "image": "assets/products/2610021752.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610021752&lowerVendNo=LV26000002"
     },
     {
@@ -397,7 +397,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#03175E"
       ],
-      "image": "assets/products/2611024144.jpg",
+      "image": "assets/products/2611024144.webp",
       "url": "https://www.spao.com/i/item?itemNo=2611024144&lowerVendNo=LV26000002"
     },
     {
@@ -416,7 +416,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#00863E"
       ],
-      "image": "assets/products/2611024497.jpg",
+      "image": "assets/products/2611024497.webp",
       "url": "https://www.spao.com/i/item?itemNo=2611024497&lowerVendNo=LV26000002"
     },
     {
@@ -434,7 +434,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#03175E"
       ],
-      "image": "assets/products/2605000476.jpg",
+      "image": "assets/products/2605000476.webp",
       "url": "https://www.spao.com/i/item?itemNo=2605000476&lowerVendNo=LV26000002"
     },
     {
@@ -450,7 +450,7 @@ export const PRODUCTS = {
         "#00863E",
         "#03175E"
       ],
-      "image": "assets/products/2610022646.jpg",
+      "image": "assets/products/2610022646.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610022646&lowerVendNo=LV26000002"
     },
     {
@@ -465,7 +465,7 @@ export const PRODUCTS = {
         "#FFFFFF",
         "#111111"
       ],
-      "image": "assets/products/2605002188.jpg",
+      "image": "assets/products/2605002188.webp",
       "url": "https://www.spao.com/i/item?itemNo=2605002188&lowerVendNo=LV26000002"
     },
     {
@@ -481,7 +481,7 @@ export const PRODUCTS = {
         "#747C05",
         "#782482"
       ],
-      "image": "assets/products/2610021614.jpg",
+      "image": "assets/products/2610021614.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610021614&lowerVendNo=LV26000002"
     },
     {
@@ -498,7 +498,7 @@ export const PRODUCTS = {
         "#03175E",
         "#782482"
       ],
-      "image": "assets/products/2609018198.jpg",
+      "image": "assets/products/2609018198.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609018198&lowerVendNo=LV26000002"
     },
     {
@@ -513,7 +513,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#03175E"
       ],
-      "image": "assets/products/2608017499.jpg",
+      "image": "assets/products/2608017499.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017499&lowerVendNo=LV26000002"
     },
     {
@@ -532,7 +532,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#F0E601"
       ],
-      "image": "assets/products/2611024204.jpg",
+      "image": "assets/products/2611024204.webp",
       "url": "https://www.spao.com/i/item?itemNo=2611024204&lowerVendNo=LV26000002"
     },
     {
@@ -550,7 +550,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#03175E"
       ],
-      "image": "assets/products/2608017353.jpg",
+      "image": "assets/products/2608017353.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017353&lowerVendNo=LV26000002"
     }
   ],
@@ -570,7 +570,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#003989"
       ],
-      "image": "assets/products/2607013231.jpg",
+      "image": "assets/products/2607013231.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013231&lowerVendNo=LV26000002"
     },
     {
@@ -588,7 +588,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#00863E"
       ],
-      "image": "assets/products/2608017506.jpg",
+      "image": "assets/products/2608017506.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608017506&lowerVendNo=LV26000002"
     },
     {
@@ -603,7 +603,7 @@ export const PRODUCTS = {
         "#B8BAB9",
         "#111111"
       ],
-      "image": "assets/products/2609019503.jpg",
+      "image": "assets/products/2609019503.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609019503&lowerVendNo=LV26000002"
     },
     {
@@ -620,7 +620,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#00863E"
       ],
-      "image": "assets/products/2609020018.jpg",
+      "image": "assets/products/2609020018.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609020018&lowerVendNo=LV26000002"
     },
     {
@@ -635,7 +635,7 @@ export const PRODUCTS = {
         "#8D5C33",
         "#03175E"
       ],
-      "image": "assets/products/2607014905.jpg",
+      "image": "assets/products/2607014905.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607014905&lowerVendNo=LV26000002"
     },
     {
@@ -649,7 +649,7 @@ export const PRODUCTS = {
       "colors": [
         "#FFFFFF"
       ],
-      "image": "assets/products/2609019369.jpg",
+      "image": "assets/products/2609019369.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609019369&lowerVendNo=LV26000002"
     },
     {
@@ -665,7 +665,7 @@ export const PRODUCTS = {
         "#E36C9D",
         "#03175E"
       ],
-      "image": "assets/products/2609019826.jpg",
+      "image": "assets/products/2609019826.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609019826&lowerVendNo=LV26000002"
     },
     {
@@ -682,7 +682,7 @@ export const PRODUCTS = {
         "#111111",
         "#E36C9D"
       ],
-      "image": "assets/products/2607014864.jpg",
+      "image": "assets/products/2607014864.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607014864&lowerVendNo=LV26000002"
     },
     {
@@ -697,7 +697,7 @@ export const PRODUCTS = {
         "#B8BAB9",
         "#111111"
       ],
-      "image": "assets/products/2608016658.jpg",
+      "image": "assets/products/2608016658.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608016658&lowerVendNo=LV26000002"
     },
     {
@@ -713,7 +713,7 @@ export const PRODUCTS = {
         "#D9C9A3",
         "#003989"
       ],
-      "image": "assets/products/2608016565.jpg",
+      "image": "assets/products/2608016565.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608016565&lowerVendNo=LV26000002"
     },
     {
@@ -728,7 +728,7 @@ export const PRODUCTS = {
         "#FFFFFF",
         "#B8BAB9"
       ],
-      "image": "assets/products/2608015625.jpg",
+      "image": "assets/products/2608015625.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608015625&lowerVendNo=LV26000002"
     },
     {
@@ -745,7 +745,7 @@ export const PRODUCTS = {
         "#00863E",
         "#003989"
       ],
-      "image": "assets/products/2607013573.jpg",
+      "image": "assets/products/2607013573.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013573&lowerVendNo=LV26000002"
     },
     {
@@ -763,7 +763,7 @@ export const PRODUCTS = {
         "#003989",
         "#782482"
       ],
-      "image": "assets/products/2607013225.jpg",
+      "image": "assets/products/2607013225.webp",
       "url": "https://www.spao.com/i/item?itemNo=2607013225&lowerVendNo=LV26000002"
     },
     {
@@ -777,7 +777,7 @@ export const PRODUCTS = {
       "colors": [
         "#03175E"
       ],
-      "image": "assets/products/2610022779.jpg",
+      "image": "assets/products/2610022779.webp",
       "url": "https://www.spao.com/i/item?itemNo=2610022779&lowerVendNo=LV26000003"
     },
     {
@@ -793,7 +793,7 @@ export const PRODUCTS = {
         "#D9C9A3",
         "#003989"
       ],
-      "image": "assets/products/2609019306.jpg",
+      "image": "assets/products/2609019306.webp",
       "url": "https://www.spao.com/i/item?itemNo=2609019306&lowerVendNo=LV26000002"
     },
     {
@@ -809,7 +809,7 @@ export const PRODUCTS = {
         "#111111",
         "#03175E"
       ],
-      "image": "assets/products/2608016885.jpg",
+      "image": "assets/products/2608016885.webp",
       "url": "https://www.spao.com/i/item?itemNo=2608016885&lowerVendNo=LV26000002"
     }
   ]

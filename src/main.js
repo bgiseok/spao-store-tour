@@ -5,19 +5,19 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BUILDING as B, PODIUM as PD, START, ZONES } from './config.js';
 import { PRODUCTS } from './products.js';
 import { buildSurroundings } from './surroundings.js';
 import { addSnowCover, createSnowfall, buildChristmas } from './winter.js';
+import { mergeStatic } from './optimize.js';
 
 // ───────────────────────── renderer / scene ─────────────────────────
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -914,18 +914,15 @@ function drawMinimap() {
 }
 
 // ───────────────────────── loop ─────────────────────────
-// 데스크톱: 화면 공간 앰비언트 오클루전(GTAO)으로 모서리·접지 그림자 보강
+// 데스크톱: 전구·간판 빛번짐(블룸)
 let composer = null, bloom = null;
 if (!TOUCH) {
   const pr = renderer.getPixelRatio();
   const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { samples: 4, type: THREE.HalfFloatType });
   composer = new EffectComposer(renderer, rt); // MSAA 유지 (골강판 계단현상 방지)
   composer.addPass(new RenderPass(scene, camera));
-  const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-  gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0 });
-  gtao.blendIntensity = 0.85;
-  composer.addPass(gtao);
-  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 0.9); // 전구·간판 빛번짐
+  // (GTAO 는 장면을 한 번 더 그려서 무거움 → 제거. 블룸은 절반 해상도)
+  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.45, 0.9); // 전구·간판 빛번짐
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 }
@@ -941,6 +938,33 @@ const xmas = buildChristmas(scene, { B, addCollider });
 const inBuilding = (x, y, z) => Math.abs(x) < W / 2 + B.overhang && Math.abs(z) < D / 2 + B.overhang && y < H1;
 const snow = createSnowfall(scene, { count: TOUCH ? 2500 : 6000, hide: inBuilding });
 
+// ── 경량화 ──
+// 1) 정적 메쉬 병합 → 드로우콜 대폭 감소
+const mergeInfo = mergeStatic(scene);
+// 2) 해가 움직이지 않으니 그림자 지도는 한 번만 그림
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+// 3) 점광원은 있는 곳(실내/실외)의 것만 켬 — 모든 재질이 켜진 광원 수만큼 계산하므로
+const pointLights = [];
+scene.traverse((o) => { if (o.isPointLight) pointLights.push(o); });
+const lightInside = (l) => Math.abs(l.position.x) < W / 2 && Math.abs(l.position.z) < D / 2;
+let lightMode = null;
+function setLightMode(inside) {
+  if (inside === lightMode) return;
+  lightMode = inside;
+  for (const l of pointLights) l.visible = lightInside(l) === inside;
+}
+// 두 조명 상태의 셰이더를 미리 컴파일해서 드나들 때 끊김 방지
+function prewarm() {
+  const p = camera.position.clone(), q = camera.quaternion.clone();
+  const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
+  camera.position.set(0, 1.6, 8); camera.lookAt(0, 1.6, 0);
+  setLightMode(true); scene.environment = envRoom; draw();
+  camera.position.copy(p); camera.quaternion.copy(q);
+  setLightMode(false); scene.environment = envSky; draw();
+}
+prewarm();
+
 const clock = new THREE.Clock();
 let frame = 0;
 renderer.setAnimationLoop(() => {
@@ -955,6 +979,7 @@ renderer.setAnimationLoop(() => {
   if (zn !== lastZone) { zoneName.textContent = zn; lastZone = zn; }
   if (frame++ % 2 === 0) drawMinimap();
   const inside = Math.abs(camera.position.x) < W / 2 && Math.abs(camera.position.z) < D / 2;
+  setLightMode(inside);
   scene.environment = inside ? envRoom : envSky;
   scene.environmentIntensity = inside ? 0.45 : 0.5;
   if (bloom) { bloom.strength = inside ? 0.08 : 0.55; bloom.threshold = inside ? 1.2 : 0.9; }
@@ -963,4 +988,4 @@ renderer.setAnimationLoop(() => {
 document.getElementById('loading').remove();
 
 // 디버그용 (콘솔에서 tour.teleport(x, z, yaw))
-window.tour = { camera, teleport, scene, colliders, openCard, PRODUCTS };
+window.tour = { renderer, mergeInfo, camera, teleport, scene, colliders, openCard, PRODUCTS };

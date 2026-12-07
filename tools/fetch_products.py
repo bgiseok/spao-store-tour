@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""스파오몰 랭킹 API에서 구역별 상품을 수집해 src/products.js 와 assets/products/*.jpg 를 만든다.
+"""스파오몰 랭킹 API에서 구역별 상품을 수집해 src/products.js 와 assets/products/*.webp 를 만든다 (400px, cwebp 필요).
 
 사용법:  python3 tools/fetch_products.py [구역당 상품 수, 기본 16]
 카테고리 코드는 스파오몰 햄버거 메뉴(/h/hamburger-menu)의 dispCategoryNo 값.
 """
-import json, re, sys, time, urllib.request
+import json, re, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,9 +59,11 @@ def main():
                 img_path = d.get("representImagePath")
                 local = None
                 if img_path:
-                    local = f"assets/products/{d['itemNo']}.jpg"
+                    local = f"assets/products/{d['itemNo']}.webp"
                     if not (ROOT / local).exists():
-                        (ROOT / local).write_bytes(get(IMG.format(path=img_path)))
+                        tmp = ROOT / f"assets/products/{d['itemNo']}.jpg"
+                        tmp.write_bytes(get(IMG.format(path=img_path)))
+                        subprocess.run(["cwebp", "-quiet", "-q", "80", "-resize", "400", "0", str(tmp), "-o", str(ROOT / local)], check=True)
                         time.sleep(0.15)
                 picked.append({
                     "id": d["itemNo"],

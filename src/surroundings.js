@@ -61,28 +61,6 @@ function signTex(text, bg, fg) {
   });
 }
 
-function makeCar(color) {
-  const g = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.3 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1b2228, metalness: 0.8, roughness: 0.1 });
-  const tire = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
-  const lamp = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2d8, emissiveIntensity: 1.5 });
-  const tail = new THREE.MeshStandardMaterial({ color: 0x7a0b0b, emissive: 0x880000, emissiveIntensity: 0.8 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.72, 1.82), paint); body.position.y = 0.62; g.add(body);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.62, 1.64), glass); cab.position.set(-0.2, 1.28, 0); g.add(cab);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.06, 1.6), paint); roof.position.set(-0.25, 1.61, 0); g.add(roof);
-  for (const sx of [-1.4, 1.4]) for (const sz of [-0.82, 0.82]) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16), tire);
-    w.rotation.x = Math.PI / 2; w.position.set(sx, 0.34, sz); g.add(w);
-  }
-  for (const sz of [-0.6, 0.6]) {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.34), lamp); h.position.set(2.21, 0.72, sz); g.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.34), tail); t.position.set(-2.21, 0.72, sz); g.add(t);
-  }
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return g;
-}
-const CAR_COLORS = [0xf2f2f0, 0x1c1d1f, 0x8e9296, 0x2c3e56, 0xd8d9db, 0x6b1e22, 0x3d4a3a];
 
 export function buildSurroundings(scene, { PH, road }) {
   const Y = -PH;
@@ -121,7 +99,7 @@ export function buildSurroundings(scene, { PH, road }) {
     si++;
   }
 
-  // ── 2. 오른쪽 주차장 + 주차된 차 ───────────────────
+  // ── 2. 오른쪽 주차장 (빈 주차장) ───────────────────
   const lotMat = new THREE.MeshStandardMaterial({ color: 0x45474a, roughness: 0.95 });
   const lot = add(new THREE.Mesh(new THREE.PlaneGeometry(36, 40), lotMat));
   lot.rotation.x = -Math.PI / 2; lot.position.set(62, Y + 0.003, 8); lot.receiveShadow = true;
@@ -130,10 +108,7 @@ export function buildSurroundings(scene, { PH, road }) {
     const l = add(new THREE.Mesh(new THREE.PlaneGeometry(0.12, 5), line));
     l.rotation.x = -Math.PI / 2; l.position.set(46 + i * 2.6, Y + 0.006, -6 + r * 13);
     if (i < 12 && rnd() < 0.55) {
-      const car = makeCar(CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)]);
-      car.rotation.y = Math.PI / 2 + (rnd() < 0.5 ? Math.PI : 0);
-      car.position.set(46 + i * 2.6 + 1.3, Y, -6 + r * 13);
-      add(car);
+      rnd(); rnd(); // (차 제거됨 — 난수 순서는 유지해 주변 배치가 바뀌지 않게)
     }
   }
 
@@ -213,24 +188,7 @@ export function buildSurroundings(scene, { PH, road }) {
     add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.02, 4, false), wireMat));
   }
 
-  // ── 7. 도로 위를 오가는 차 ───────────────────────
-  const rc = (road.s1 + road.r1) / 2;
-  const movers = [];
-  for (let i = 0; i < 6; i++) {
-    const dir = i % 2 ? 1 : -1;
-    const car = add(makeCar(CAR_COLORS[(i * 3) % CAR_COLORS.length]));
-    car.position.set(range(-100, 100), Y, rc + dir * 2.4);
-    car.rotation.y = dir > 0 ? 0 : Math.PI;
-    movers.push({ car, dir, speed: range(7, 12) });
-  }
-
   return {
-    update(dt) {
-      for (const m of movers) {
-        m.car.position.x += m.dir * m.speed * dt;
-        if (m.car.position.x > 110) m.car.position.x = -110;
-        if (m.car.position.x < -110) m.car.position.x = 110;
-      }
-    },
+    update() {},
   };
 }
