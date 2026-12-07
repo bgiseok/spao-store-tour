@@ -20,7 +20,7 @@ const P = {
   morning: { top: '#8ec5f5', horizon: '#ffd7c4', bottom: '#f3e6e6', sun: '#fff0dc', sunI: 2.1, sunEl: 18, sunAz: 60, hemiSky: '#d6e9ff', hemiGround: '#f1e2d6', hemiI: 1.25, fog: '#e6eef8', lights: 0.25, stars: 0, disc: '#fff3d6' },
   day: { top: '#56aef5', horizon: '#cfeeff', bottom: '#eaf4ff', sun: '#ffffff', sunI: 2.5, sunEl: 52, sunAz: 20, hemiSky: '#dff0ff', hemiGround: '#f4efe8', hemiI: 1.35, fog: '#dcefff', lights: 0, stars: 0, disc: '#ffffff' },
   afternoon: { top: '#6b9fe0', horizon: '#ffc48c', bottom: '#f6dcc4', sun: '#ffcf9a', sunI: 2.0, sunEl: 16, sunAz: -55, hemiSky: '#ffe2c4', hemiGround: '#e9d6c6', hemiI: 1.1, fog: '#f4ddc8', lights: 0.55, stars: 0, disc: '#ffd29a' },
-  evening: { top: '#141a46', horizon: '#4d3f86', bottom: '#2a2d5a', sun: '#a9bcff', sunI: 0.75, sunEl: 40, sunAz: -30, hemiSky: '#5b6cc4', hemiGround: '#2a2a46', hemiI: 0.95, fog: '#2c3263', lights: 1, stars: 1, disc: '#f3f0ff' },
+  evening: { top: '#1b2152', horizon: '#5a4a92', bottom: '#2f3364', sun: '#b4c4ff', sunI: 0.95, sunEl: 40, sunAz: -30, hemiSky: '#8a93e0', hemiGround: '#4a4468', hemiI: 1.45, fog: '#2c3263', lights: 1, stars: 1, disc: '#f3f0ff' },
 };
 
 const KEYS_C = ['top', 'horizon', 'bottom', 'sun', 'hemiSky', 'hemiGround', 'fog', 'disc'];

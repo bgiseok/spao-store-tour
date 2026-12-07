@@ -3,7 +3,7 @@
 // (단위 m, 매장 정면 = +z, 광장은 z 6~26)
 // ─────────────────────────────────────────────────────────────
 import * as THREE from 'three';
-import { T, rbox, shade, at, canvasTex, labelTex, outline, rnd, range, FONT } from './kit.js';
+import { T, rbox, shade, at, canvasTex, labelTex, outline, rnd, range, FONT, dotTex } from './kit.js';
 
 export const BLD = { x0: -10, x1: 10, z0: -8, z1: 6, h: 4.6, top: 8.2, wall: 0.35, door: 1.7 };
 const C = {
@@ -13,160 +13,133 @@ const C = {
 };
 const ZONE_TINT = ['#ffb3c1', '#9cc8f2', '#ffd36e', '#b8e0a8', '#d7b8f0'];
 
-export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
+export function buildWorld(scene, { ZONES, PRODUCTS, logo, village }) {
   const colliders = [];       // 2D 충돌 상자 {minX,maxX,minZ,maxZ}
   const interactables = [];   // 다가가 E 로 볼 수 있는 것
   const glow = [];            // 시간대별 밝기 조절: {mat, base, on}
   const updaters = [];
   const box2 = (minX, maxX, minZ, maxZ) => colliders.push({ minX, maxX, minZ, maxZ });
+  // 저녁 불빛 웅덩이: 바닥에 깔리는 따뜻한 빛 (실제 광원 대신 가볍게)
+  const pools = [], poolTex = dotTex(0.05);
+  const pool = (x, z, r, color = 0xffc77a, sx = 1, sz = 1, peak = 0.6) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), new THREE.MeshBasicMaterial({ map: poolTex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.035, z); m.scale.set(sx, sz, 1); m.renderOrder = 2;
+    scene.add(m); pools.push({ m, peak });
+  };
   const glowMat = (color, base, on) => { const m = new THREE.MeshBasicMaterial({ color }); glow.push({ mat: m, base: new THREE.Color(color), lo: base, hi: on }); return m; };
 
-  // ───────── 바닥: 눈밭 + 광장 + 돌길 ─────────
-  const ground = shade(new THREE.Mesh(new THREE.CircleGeometry(160, 64), T(C.snow)), false, true);
+  // ───────── 소품 (blender/build_village.py → village.glb) ─────────
+  const TEX = makePropTextures();
+  const MAT_CACHE = new Map();
+  function softMat(src) {
+    if (MAT_CACHE.has(src)) return MAT_CACHE.get(src);
+    const n = src.name;
+    let m;
+    if (n === 'lampGlass') m = glowMat(0xfff1c8, 0.8, 1.35);
+    else if (n === 'starGlow') m = glowMat(0xffd84a, 0.95, 1.4);
+    else m = new THREE.MeshStandardMaterial({ color: src.color.clone(), map: TEX[n] || null, roughness: /coal|gold|gift|ribbon/.test(n) ? 0.55 : 0.95, metalness: 0 });
+    MAT_CACHE.set(src, m);
+    return m;
+  }
+  function prop(name, x, z, ry = 0, s = 1, parent = scene, y = 0) {
+    const src = village.scene.getObjectByName(name);
+    const o = src.clone(true);
+    o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.scale.setScalar(s);
+    o.traverse((m) => { if (m.isMesh) { m.material = softMat(m.material); m.castShadow = true; m.receiveShadow = true; } });
+    parent.add(o);
+    return o;
+  }
+
+  // ───────── 바닥: 눈밭 + 자갈 광장 + 디딤돌 길 ─────────
+  const ground = shade(new THREE.Mesh(new THREE.CircleGeometry(160, 64), new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.groundSnow, roughness: 1 })), false, true);
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
-  const plazaTex = canvasTex(512, 512, (x, w, h) => {
-    x.fillStyle = '#eef3fa'; x.fillRect(0, 0, w, h);
-    x.strokeStyle = '#dde6f1'; x.lineWidth = 6;
-    for (let i = 0; i <= 8; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, h); x.stroke(); x.beginPath(); x.moveTo(0, i * 64); x.lineTo(w, i * 64); x.stroke(); }
-  });
-  plazaTex.wrapS = plazaTex.wrapT = THREE.RepeatWrapping; plazaTex.repeat.set(6, 4);
-  const plaza = shade(new THREE.Mesh(new THREE.PlaneGeometry(34, 22), T(0xffffff, { map: plazaTex })), false, true);
-  plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, 0.01, 16.5); scene.add(plaza);
-  // 돌길 (입구 → 광장 끝)
-  const stoneMat = T(C.path), stoneGeo = new THREE.CylinderGeometry(0.42, 0.46, 0.08, 10);
-  for (let z = 6.8; z < 30; z += 0.95) for (const x of [-0.95, 0, 0.95]) {
-    const s = shade(new THREE.Mesh(stoneGeo, stoneMat), false, true);
-    s.position.set(x + range(-0.08, 0.08), 0.04, z + range(-0.1, 0.1)); s.scale.setScalar(range(0.85, 1.05)); scene.add(s);
+  const plaza = shade(new THREE.Mesh(new THREE.PlaneGeometry(32, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, map: TEX.cobble, roughness: 1 })), false, true);
+  plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, 0.01, 18); scene.add(plaza);
+  for (let z = 6.9; z < 34; z += 0.9) for (const x of [-0.85, 0.05, 0.9]) {
+    if (rnd() < 0.12) continue;
+    prop('Stone' + 'ABC'[Math.floor(rnd() * 3)], x + range(-0.1, 0.1), z + range(-0.12, 0.12), range(0, 6.28), range(0.85, 1.05)).position.y = 0.0;
   }
 
   // ───────── 매장 ─────────
   buildStore();
 
-  // ───────── 크리스마스 트리 ─────────
-  const tree = new THREE.Group(); tree.position.set(-7, 0, 13.5); scene.add(tree);
-  at(tree, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 1.2, 10), T(C.trunk))), 0, 0.6, 0);
-  at(tree, rbox(1.6, 0.6, 1.6, 0.25, T(C.red)), 0, 0.3, 0); // 화분
-  const tiers = [[2.6, 2.4, 1.6], [2.1, 2.1, 3.0], [1.55, 1.8, 4.2], [1.0, 1.4, 5.2]];
-  for (const [r, h, y] of tiers) {
-    at(tree, outline(shade(new THREE.Mesh(new THREE.ConeGeometry(r, h, 14), T(C.pine)))), 0, y, 0);
-    at(tree, shade(new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, h * 0.42, 14), T(C.snow))), 0, y + h * 0.31, 0);
-  }
-  // 별
-  const starShape = new THREE.Shape();
-  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? 0.25 : 0.6; i ? starShape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : starShape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
-  const star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape, { depth: 0.18, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06 }), glowMat(0xffd84a, 0.85, 1.25));
-  star.position.set(0, 6.45, -0.09); star.userData.dynamic = true; tree.add(star);
+  // ───────── 크리스마스 트리 (Blender 모델) ─────────
+  const TX = -7.2, TZ = 13.5;
+  prop('XmasTree', TX, TZ, 0.3);
+  const star = prop('Star', TX, TZ, 0, 1, scene, 6.45);
+  star.userData.dynamic = true;
   updaters.push((t) => { star.rotation.y = t * 0.8; });
-  // 오너먼트 + 전구
-  const orn = [], bulbPts = [];
-  for (let i = 0; i < 46; i++) {
-    const tier = tiers[i % 4], a = range(0, Math.PI * 2), f = range(0.15, 0.85);
-    const y = tier[2] - tier[1] / 2 + f * tier[1], r = tier[0] * (1 - f) + 0.08;
-    orn.push([Math.cos(a) * r, y, Math.sin(a) * r]);
-  }
+  // 나무 겉면 반지름 (Blender 층 정보와 맞춤)
+  const TIERS = [[2.5, 2.0, 1.1], [2.1, 1.8, 2.25], [1.7, 1.6, 3.25], [1.25, 1.45, 4.15], [0.8, 1.2, 4.95]];
+  const treeR = (y) => { let r = 0; for (const [tr, th, tz] of TIERS) if (y >= tz && y <= tz + th) r = Math.max(r, tr * (1 - (y - tz) / th)); return r; };
   const ornCols = [0xe53946, 0xffc94a, 0x4aa3ff, 0xf5f5f5, 0xc04de0];
-  orn.forEach(([x, y, z], i) => at(tree, shade(new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 8), T(ornCols[i % ornCols.length])), true, false), x, y, z));
-  for (let i = 0; i < 120; i++) {
-    const f = i / 120, y = 0.9 + f * 5.0, r = 2.5 * (1 - f) + 0.15, a = f * Math.PI * 2 * 6;
-    bulbPts.push(new THREE.Vector3(tree.position.x + Math.cos(a) * r, y + 0.5, tree.position.z + Math.sin(a) * r));
+  const ornGeo = new THREE.SphereGeometry(0.15, 16, 12);
+  for (let i = 0; i < 44; i++) {
+    const y = range(1.3, 5.6), a = range(0, Math.PI * 2), r = treeR(y) * 0.92 + 0.05;
+    const o = shade(new THREE.Mesh(ornGeo, new THREE.MeshStandardMaterial({ color: ornCols[i % ornCols.length], roughness: 0.3, metalness: 0.1 })), true, false);
+    o.position.set(TX + Math.cos(a) * r, y - 0.12, TZ + Math.sin(a) * r); scene.add(o);
   }
-  const treeLight = new THREE.PointLight(0xffc77a, 0, 16, 1.6); treeLight.position.set(-7, 3.5, 15.5); scene.add(treeLight);
-  box2(-8.3, -5.7, 12.2, 14.8);
-  // 선물 상자
-  for (const [x, z, s, c, rib] of [[-5.6, 14.6, 0.7, 0x4aa3ff, 0xffffff], [-8.4, 15.0, 0.6, 0xffc94a, 0xe53946], [-6.6, 15.6, 0.5, 0xe53946, 0xffd84a], [-8.7, 12.6, 0.55, 0x6cc070, 0xe53946]]) gift(x, z, s, c, rib);
+  const bulbPts = [];
+  for (let i = 0; i < 130; i++) {
+    const f = i / 130, y = 1.2 + f * 4.7, a = f * Math.PI * 2 * 6.5, r = treeR(y) * 0.95 + 0.06;
+    bulbPts.push(new THREE.Vector3(TX + Math.cos(a) * r, y - 0.05, TZ + Math.sin(a) * r));
+  }
+  const treeLight = new THREE.PointLight(0xffc77a, 0, 16, 1.6); treeLight.position.set(TX, 3.5, TZ + 2); scene.add(treeLight);
+  box2(TX - 1.3, TX + 1.3, TZ - 1.3, TZ + 1.3);
+  pool(TX, TZ, 5, 0xffb8a0, 1, 1, 0.5);
+  [['GiftA', TX + 1.5, TZ + 1.1, 0.4], ['GiftB', TX - 1.4, TZ + 1.4, -0.3], ['GiftC', TX + 0.4, TZ + 1.9, 0.9], ['GiftD', TX - 1.7, TZ - 0.6, 0.2], ['GiftB', TX + 1.9, TZ + 0.2, 1.2]].forEach(([n, x, z, r]) => prop(n, x, z, r));
 
   // ───────── 눈사람 ─────────
-  const sm = new THREE.Group(); sm.position.set(6.5, 0, 12.5); sm.rotation.y = -0.5; scene.add(sm);
-  const snowM = T(0xffffff);
-  [[0.75, 0.65], [0.55, 1.65], [0.42, 2.4]].forEach(([r, y]) => at(sm, outline(shade(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), snowM))), 0, y, 0));
-  const coal = T(0x2a2626);
-  for (const x of [-0.14, 0.14]) at(sm, new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), coal), x, 2.5, 0.37);
-  for (const y of [1.45, 1.7, 1.95]) at(sm, new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), coal), 0, y, 0.52);
-  const nose = at(sm, new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, 10), T(0xff8c2b)), 0, 2.4, 0.55); nose.rotation.x = Math.PI / 2;
-  const scarf = at(sm, shade(new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.11, 8, 20), T(C.red))), 0, 2.07, 0); scarf.rotation.x = Math.PI / 2;
-  at(sm, rbox(0.22, 0.5, 0.1, 0.05, T(C.red)), 0.25, 1.85, 0.4).rotation.z = 0.2;
-  at(sm, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.32, 0.4, 16), T(0x2a2626))), 0, 2.9, 0);
-  at(sm, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 16), T(0x2a2626))), 0, 2.72, 0);
-  for (const s of [-1, 1]) { const arm = at(sm, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.9, 6), T(C.trunk))), s * 0.75, 1.85, 0); arm.rotation.z = s * -1.0; }
+  prop('Snowman', 6.5, 12.5, -0.5);
   box2(5.7, 7.3, 11.7, 13.3);
 
   // ───────── 가로등 (화환 달린) ─────────
-  const lampBulbs = [];
-  for (const [x, z] of [[-3, 9.5], [3, 9.5], [-3, 19], [3, 19], [-3, 27], [3, 27]]) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-    at(g, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 3.2, 10), T(0x2f5e4a))), 0, 1.6, 0);
-    at(g, rbox(0.5, 0.18, 0.5, 0.06, T(0x2f5e4a)), 0, 3.25, 0);
-    lampBulbs.push(at(g, new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), glowMat(0xfff1c4, 0.65, 1.2)), 0, 3.0, 0));
-    at(g, rbox(0.6, 0.12, 0.6, 0.05, T(0x2f5e4a)), 0, 2.75, 0);
-    const w = at(g, shade(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.1, 8, 16), T(C.green))), 0, 2.0, x < 0 ? 0.13 : -0.13); w.rotation.y = 0;
-    at(g, new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), T(C.red)), 0, 1.75, x < 0 ? 0.2 : -0.2);
+  for (const [x, z] of [[-2.9, 10], [2.9, 10], [-2.9, 20], [2.9, 20], [-2.9, 30], [2.9, 30]]) {
+    prop('Lamp', x, z, 0);
+    pool(x, z, 3.2, 0xffc57a, 1, 1, 0.55);
     box2(x - 0.25, x + 0.25, z - 0.25, z + 0.25);
   }
 
-  // ───────── 벤치, 지팡이 사탕, 울타리 ─────────
-  for (const [x, z, ry] of [[-10.5, 19, Math.PI / 2], [10.5, 19, -Math.PI / 2], [-10.5, 23, Math.PI / 2], [10.5, 23, -Math.PI / 2]]) bench(x, z, ry);
-  const caneTex = canvasTex(64, 256, (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.fillStyle = '#e53946'; for (let i = -2; i < 12; i++) { x.beginPath(); x.moveTo(0, i * 28); x.lineTo(w, i * 28 - 30); x.lineTo(w, i * 28 - 16); x.lineTo(0, i * 28 + 14); x.fill(); } });
-  const caneMat = T(0xffffff, { map: caneTex });
-  for (let z = 8; z < 30; z += 3.2) for (const x of [-2.1, 2.1]) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = x < 0 ? 0 : Math.PI; scene.add(g);
-    at(g, shade(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8), caneMat)), 0, 0.4, 0);
-    const hook = at(g, shade(new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.06, 8, 12, Math.PI), caneMat)), 0.14, 0.8, 0);
-    hook.rotation.z = 0;
+  // ───────── 벤치, 지팡이 사탕, 울타리, 덤불 ─────────
+  for (const [x, z, ry] of [[-10.5, 19, Math.PI / 2], [10.5, 19, -Math.PI / 2], [-10.5, 24, Math.PI / 2], [10.5, 24, -Math.PI / 2]]) {
+    prop('Bench', x, z, ry);
+    box2(x - 0.4, x + 0.4, z - 1.0, z + 1.0);
   }
-  // 낮은 나무 울타리 (광장 양옆·앞)
-  const fenceM = T(0xf2e6d6);
+  for (const z of [8.2, 15, 25]) for (const x of [-1.9, 1.9]) prop('CandyCane', x, z, x < 0 ? Math.PI : 0);
   const fenceRun = (x0, z0, x1, z1) => {
-    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 0.7)), ang = Math.atan2(x1 - x0, z1 - z0);
-    for (let i = 0; i <= n; i++) {
-      const p = at(scene, rbox(0.16, 0.9, 0.16, 0.06, fenceM), x0 + (x1 - x0) * i / n, 0.45, z0 + (z1 - z0) * i / n);
-      at(scene, shade(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), snowM)), p.position.x, 0.93, p.position.z);
+    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 1.6)), ang = Math.atan2(z1 - z0, x1 - x0);
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n;
+      prop('Fence', x0 + (x1 - x0) * f, z0 + (z1 - z0) * f, -ang, len / n / 1.6);
     }
-    for (const y of [0.35, 0.68]) { const r = at(scene, rbox(0.08, 0.1, len, 0.03, fenceM), (x0 + x1) / 2, y, (z0 + z1) / 2); r.rotation.y = ang; }
     box2(Math.min(x0, x1) - 0.15, Math.max(x0, x1) + 0.15, Math.min(z0, z1) - 0.15, Math.max(z0, z1) + 0.15);
   };
-  fenceRun(-16, 7, -16, 31); fenceRun(16, 7, 16, 31);
-  fenceRun(-16, 31, -2.4, 31); fenceRun(2.4, 31, 16, 31);
+  fenceRun(-16, 7, -16, 32); fenceRun(16, 7, 16, 32);
+  fenceRun(-16, 32, -2.6, 32); fenceRun(2.6, 32, 16, 32);
+  for (let i = 0; i < 16; i++) { const side = i % 2 ? 1 : -1; prop('Bush', side * range(13.2, 15.2), range(8, 30), range(0, 6.28), range(0.8, 1.3)); }
+  for (let i = 0; i < 10; i++) { const side = i % 2 ? 1 : -1; const m = prop('SnowMound', side * range(12.5, 15.5), range(8, 31), range(0, 6.28), 1); m.scale.set(range(0.7, 1.4), range(0.6, 1.0), range(0.7, 1.4)); }
 
-  // ───────── 숲 + 눈 언덕 ─────────
-  const pineG = [new THREE.ConeGeometry(1, 1.5, 10)], snowCap = new THREE.ConeGeometry(0.55, 0.6, 10);
-  const pineMats = [T(C.pine), T(C.pine2), T(0x2a7a52)];
-  const trunkG = new THREE.CylinderGeometry(0.18, 0.24, 0.8, 8);
-  const roundG = new THREE.IcosahedronGeometry(1, 1);
+  // ───────── 숲 + 먼 언덕 ─────────
   const placed = [];
   const ok = (x, z) => {
-    if (x > -18 && x < 18 && z > -12 && z < 33) return false; // 매장·광장
+    if (x > -18 && x < 18 && z > -12 && z < 34) return false; // 매장·광장
     if (Math.abs(x) < 3.5 && z > 30) return false;              // 정면 길
     for (const [px, pz] of placed) if ((px - x) ** 2 + (pz - z) ** 2 < 9) return false;
     return true;
   };
   let tries = 0;
-  while (placed.length < 150 && tries++ < 4000) {
-    const a = range(0, Math.PI * 2), r = range(19, 75), x = Math.cos(a) * r, z = Math.sin(a) * r + 8;
+  while (placed.length < 170 && tries++ < 5000) {
+    const a = range(0, Math.PI * 2), r = range(19, 80), x = Math.cos(a) * r, z = Math.sin(a) * r + 8;
     if (!ok(x, z)) continue;
     placed.push([x, z]);
-    const s = range(0.8, 1.6), g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s); scene.add(g);
-    at(g, shade(new THREE.Mesh(trunkG, T(C.trunk))), 0, 0.4, 0);
-    if (rnd() < 0.72) { // 뾰족 소나무
-      const mat = pineMats[Math.floor(rnd() * 3)];
-      [[1.5, 1.3], [1.15, 2.2], [0.8, 3.0]].forEach(([w, y]) => {
-        const c = at(g, shade(new THREE.Mesh(pineG[0], mat)), 0, y, 0); c.scale.set(w, 1, w);
-        const sc = at(g, shade(new THREE.Mesh(snowCap, snowM), true, false), 0, y + 0.42, 0); sc.scale.set(w, 1, w);
-      });
-    } else { // 둥근 나무
-      const b = at(g, shade(new THREE.Mesh(roundG, T(0x3c9a5f))), 0, 1.8, 0); b.scale.set(1.2, 1.1, 1.2);
-      const cap = at(g, shade(new THREE.Mesh(roundG, snowM), true, false), 0, 2.35, 0); cap.scale.set(0.95, 0.5, 0.95);
-    }
-    if (Math.hypot(x, z - 8) < 34) box2(x - 0.4 * s, x + 0.4 * s, z - 0.4 * s, z + 0.4 * s);
+    const near = Math.hypot(x, z - 10) < 30, s = range(0.85, 1.5), k = rnd();
+    prop(k < 0.18 ? 'RoundTree' : near ? (k < 0.6 ? 'PineA' : 'PineB') : 'PineLow', x, z, range(0, 6.28), s);
+    if (Math.hypot(x, z - 8) < 34) box2(x - 0.45 * s, x + 0.45 * s, z - 0.45 * s, z + 0.45 * s);
   }
-  for (let i = 0; i < 14; i++) { // 먼 언덕
+  for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + range(-0.1, 0.1), r = range(95, 130);
-    const h = at(scene, shade(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), T(C.snowShade)), false, true), Math.cos(a) * r, -range(4, 10), Math.sin(a) * r);
+    const h = at(scene, shade(new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.MeshStandardMaterial({ color: 0xe8eef8, map: TEX.groundSnow, roughness: 1 })), false, true), Math.cos(a) * r, -range(4, 10), Math.sin(a) * r);
     h.scale.set(range(25, 40), range(14, 24), range(25, 40));
-  }
-  for (let i = 0; i < 26; i++) { // 광장 가장자리 눈 무더기
-    const side = i % 2 ? 1 : -1;
-    const m = at(scene, shade(new THREE.Mesh(roundG, snowM), false, true), side * range(13.5, 15.5), 0, range(8, 30));
-    m.scale.set(range(0.6, 1.3), range(0.3, 0.55), range(0.6, 1.3));
   }
 
   // ───────── 전구 (트리·매장·가로등) ─────────
@@ -174,6 +147,8 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
   bulbSets.push(bulbs(bulbPts, [0xff4d5e, 0xffd24a, 0x56d67a, 0x58b2ff, 0xffffff, 0xff8ad8], 0.075));
   bulbSets.push(bulbs(storeBulbs(), [0xffcf6e, 0xff4d5e, 0x56d67a, 0x58b2ff], 0.085));
 
+  // 매장 창문 앞 불빛
+  for (const x of [-5.7, 0, 5.7]) pool(x, BLD.z1 + 1.6, 3.4, 0xffd59a, 1.2, 0.7, 0.6);
   // 크리스마스 화환 (매장 문 위)
   wreath(0, 4.05, BLD.z1 + 0.2, 0.7);
 
@@ -182,7 +157,8 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
     for (const g of glow) g.mat.color.copy(g.base).multiplyScalar(g.lo + (g.hi - g.lo) * f);
     for (const b of bulbSets) b.setLevel(f);
     treeLight.intensity = 10 * f;
-    windowGlow.emissiveIntensity = 0.05 + 0.75 * f;
+    windowGlow.emissiveIntensity = 0.05 + 1.1 * f;
+    for (const p of pools) p.m.material.opacity = p.peak * f;
   }
 
   return {
@@ -224,7 +200,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
     }
     at(S, rbox(door * 2, h - 3.1, t, 0.08, outerM), 0, (3.1 + h) / 2, z1 - t / 2); // 문 위
     // 유리 (저녁에 은은히 빛남)
-    windowGlow = new THREE.MeshToonMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.32, emissive: 0xffd99a, emissiveIntensity: 0.05, depthWrite: false });
+    windowGlow = new THREE.MeshStandardMaterial({ roughness: 0.2, color: 0xbfe6ff, transparent: true, opacity: 0.32, emissive: 0xffd99a, emissiveIntensity: 0.05, depthWrite: false });
     for (const s of [-1, 1]) {
       const g = new THREE.Mesh(new THREE.PlaneGeometry(winX1 - winX0, 2.8), windowGlow);
       g.position.set(s * (winX0 + winX1) / 2, 2.1, z1 - 0.05); S.add(g);
@@ -360,22 +336,6 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
     interactables.push(g);
   }
 
-  function gift(x, z, s, c, rib) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = range(0, 1.5); scene.add(g);
-    at(g, rbox(s, s * 0.85, s, s * 0.08, T(c)), 0, s * 0.425, 0);
-    at(g, rbox(s * 1.02, s * 0.87, s * 0.16, 0.02, T(rib)), 0, s * 0.425, 0);
-    at(g, rbox(s * 0.16, s * 0.87, s * 1.02, 0.02, T(rib)), 0, s * 0.425, 0);
-    for (const sx of [-1, 1]) { const b = at(g, shade(new THREE.Mesh(new THREE.TorusGeometry(s * 0.13, s * 0.05, 6, 12), T(rib))), sx * s * 0.12, s * 0.9, 0); b.rotation.y = Math.PI / 2; b.rotation.x = sx * 0.6; }
-  }
-  function bench(x, z, ry) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-    for (const yy of [0.45]) at(g, rbox(1.8, 0.1, 0.55, 0.04, T(C.wood)), 0, yy, 0);
-    at(g, rbox(1.8, 0.4, 0.08, 0.04, T(C.wood)), 0, 0.78, -0.25);
-    for (const lx of [-0.75, 0.75]) at(g, rbox(0.1, 0.45, 0.5, 0.03, T(0x3b3b3b)), lx, 0.22, 0);
-    at(g, rbox(1.7, 0.1, 0.45, 0.05, T(C.snow)), 0, 0.53, 0.02);
-    const dx = Math.abs(Math.sin(ry)) > 0.5 ? 0.35 : 1.0, dz = Math.abs(Math.sin(ry)) > 0.5 ? 1.0 : 0.35;
-    box2(x - dx, x + dx, z - dz, z + dz);
-  }
   function bow(x, y, z, s, parent = scene) {
     const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
     for (const sx of [-1, 1]) { const l = at(g, shade(new THREE.Mesh(new THREE.TorusGeometry(s * 0.3, s * 0.1, 8, 14), T(0x2e9d5b))), sx * s * 0.3, 0, 0); l.scale.y = 0.7; }
@@ -421,4 +381,40 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo }) {
       },
     };
   }
+}
+
+// ───────── 소품·바닥 질감 (밝은 회색 = 원래 색 그대로, 어두운 곳 = 살짝 진하게) ─────────
+function makePropTextures() {
+  const rep = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(x, y); return t; };
+  const noise = (x, w, h, n, lo, hi, len = 4, lw = 1.5) => {
+    for (let i = 0; i < n; i++) {
+      const v = lo + Math.random() * (hi - lo) | 0; x.strokeStyle = `rgb(${v},${v},${v})`; x.lineWidth = lw;
+      const px = Math.random() * w, py = Math.random() * h, a = Math.random() * Math.PI * 2, l = len * (0.5 + Math.random());
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    }
+  };
+  const snow = canvasTex(256, 256, (x, w, h) => {
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 40; i++) { const cx = Math.random() * w, cy = Math.random() * h; const g = x.createRadialGradient(cx, cy, 0, cx, cy, 40 + Math.random() * 40); g.addColorStop(0, 'rgba(214,226,245,0.35)'); g.addColorStop(1, 'rgba(214,226,245,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+    for (let i = 0; i < 160; i++) { x.fillStyle = 'rgba(255,255,255,1)'; x.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+  });
+  const groundSnow = rep(snow.clone(), 60, 60); groundSnow.needsUpdate = true;
+  const pine = canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#e8e8e8'; x.fillRect(0, 0, w, h); noise(x, w, h, 2200, 170, 255, 7, 2); });
+  const bark = canvasTex(128, 256, (x, w, h) => { x.fillStyle = '#e0e0e0'; x.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { const v = 160 + Math.random() * 60 | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * w, 0, 2 + Math.random() * 3, h); } });
+  const wood = canvasTex(256, 64, (x, w, h) => { x.fillStyle = '#ececec'; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(150,150,150,.5)'; for (let i = 0; i < 14; i++) { x.lineWidth = 1 + Math.random() * 1.5; x.beginPath(); const y = Math.random() * h; x.moveTo(0, y); x.bezierCurveTo(w * 0.3, y + 6, w * 0.6, y - 6, w, y + 2); x.stroke(); } });
+  const stone = canvasTex(128, 128, (x, w, h) => { x.fillStyle = '#eeeeee'; x.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { const v = 190 + Math.random() * 65 | 0; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
+  // 광장: 따뜻한 회색 자갈 + 눈가루
+  const cobble = rep(canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#d9d2c8'; x.fillRect(0, 0, w, h);
+    const n = 8, cw = w / n;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const ox = (r % 2) * cw / 2;
+      const v = 232 + Math.random() * 18 | 0;
+      x.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
+      x.beginPath(); x.roundRect(c * cw + ox + 4 - (ox && c === n - 1 ? 0 : 0), r * cw + 4, cw - 8, cw - 8, 18); x.fill();
+      if (ox && c === 0) { x.beginPath(); x.roundRect(-cw / 2 + 4, r * cw + 4, cw - 8, cw - 8, 18); x.fill(); }
+    }
+    for (let i = 0; i < 26; i++) { const cx = Math.random() * w, cy = Math.random() * h; const g = x.createRadialGradient(cx, cy, 0, cx, cy, 50 + Math.random() * 60); g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+  }), 5, 4);
+  return { snow, groundSnow, pine, pineDeep: pine, leaf: pine, bark, wood, woodDark: wood, stone, cobble };
 }

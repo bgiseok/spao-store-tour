@@ -19,7 +19,8 @@ export function T(color, opts = {}) {
   const key = shared ? `${color?.isColor ? color.getHex() : color}|${JSON.stringify(opts)}` : null;
   if (key && cache.has(key)) return cache.get(key);
   const { unique, ...rest } = opts;
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradient, ...rest });
+  // 부드러운 무광 재질 (딱딱한 셀 명암 대신)
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0, ...rest });
   if (key) cache.set(key, m);
   return m;
 }
@@ -63,12 +64,7 @@ export function labelTex(text, { bg = '#ffffff', fg = '#3b2f2f', w = 512, h = 16
 
 // 바깥선(역방향 껍데기) — 캐릭터·주요 소품에만
 const outlineMat = new THREE.MeshBasicMaterial({ color: 0x3a2b2b, side: THREE.BackSide });
-export function outline(mesh, s = 1.06) {
-  const o = new THREE.Mesh(mesh.geometry, outlineMat);
-  o.scale.setScalar(s);
-  mesh.add(o);
-  return mesh;
-}
+export function outline(mesh) { return mesh; } // 외곽선은 쓰지 않음 (부드러운 스타일)
 
 // 결정적 난수 (배치가 매번 같도록)
 let seed = 7;
