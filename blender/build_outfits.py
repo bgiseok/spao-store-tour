@@ -1,11 +1,13 @@
 # ─────────────────────────────────────────────────────────────
-# 매장 대표 상품 3D 모형 — 푸퍼 3종 (마네킹 토르소에 입힌 디스플레이)
+# 매장 대표 상품 3D 모형 — 푸퍼 3종 (마네킹 토르소에 입힌 디스플레이), 디테일 버전
 #   실행: Blender -b --factory-startup -P blender/build_outfits.py
-#   결과: assets/toon/outfits.glb
-#   PufferThin   : [씬라이트] 후드 푸퍼 — 얇은 가로 퀼팅, 후드, 슬림
-#   PufferPastel : 파스텔 푸퍼 — 두툼한 넓은 퀼팅, 높은 스탠드 칼라, 광택 (크롭)
-#   PufferBasic  : 베이직 푸퍼 — 중간 퀼팅, 스탠드 칼라, 무광, 엉덩이 덮는 기장
-# 재질 이름: shell(겉감, three.js 에서 색 입힘) · zip · cuff · form · pole · base
+#   결과: assets/toon/outfits.glb (+ blender/outfits.blend)
+#   PufferThin   : [씬라이트] 후드 푸퍼 — 촘촘한 가로 퀼팅, 등 뒤 후드 + 스트링, 지퍼 주머니, 소매 라벨
+#   PufferPastel : 파스텔 푸퍼 — 두툼한 V자 퀼팅, 퍼넬 칼라 + 턱 가리개, 광택, 니트 소매, 밑단 조임끈
+#   PufferBasic  : 베이직 푸퍼 — 중간 퀼팅, 스탠드 칼라, 똑딱이 덧단, 뚜껑 주머니, 가슴 로고 패치
+# 재질 이름 (three.js 에서 색 입힘):
+#   shell 겉감 · stitch 박음선 · tape 지퍼 천 · zip 지퍼 금속 · cuff 니트 시보리 · lining 안감
+#   cord 스트링 · toggle 스토퍼 · patch 로고 패치 · logo 로고 글자 · form/pole/base/brass 마네킹
 # Blender: Z 위, 정면 -Y  →  glTF(+Y 위, +Z 정면)
 # ─────────────────────────────────────────────────────────────
 import bpy, bmesh, math, os
@@ -20,14 +22,20 @@ def lin(h):
     h = h.lstrip('#'); c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
     return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
 MATS = {}
-def mat(name, hexcol, rough=0.8):
+def mat(name, hexcol, rough=0.8, metal=0.0):
     if name in MATS: return MATS[name]
     m = bpy.data.materials.new(name); m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']
     b.inputs['Base Color'].default_value = (*lin(hexcol), 1); b.inputs['Roughness'].default_value = rough
+    b.inputs['Metallic'].default_value = metal
     MATS[name] = m; return m
-SHELL = mat('shell', '#ffffff'); ZIP = mat('zip', '#d8d8d8', 0.4); CUFF = mat('cuff', '#ececec', 0.95)
-FORM = mat('form', '#f3e6d4', 0.9); POLE = mat('pole', '#8a5a39', 0.6); BASE = mat('base', '#c98d58', 0.8)
+SHELL = mat('shell', '#ffffff'); STITCH = mat('stitch', '#c8c8c8', 0.9); TAPE = mat('tape', '#9a9a9a', 0.9)
+ZIP = mat('zip', '#d9dde3', 0.35, 0.8); CUFF = mat('cuff', '#e4e4e4', 0.95); LINING = mat('lining', '#f2f2f2', 0.6)
+CORD = mat('cord', '#f4f4f4', 0.9); TOGGLE = mat('toggle', '#2a2a2a', 0.5); PATCH = mat('patch', '#f7f7f7', 0.7)
+LOGO = mat('logo', '#da0e2b', 0.6); FORM = mat('form', '#f3e6d4', 0.9); POLE = mat('pole', '#6e4a30', 0.6)
+BASE = mat('base', '#c98d58', 0.8); BRASS = mat('brass', '#d4b06a', 0.35, 0.9)
+
+WRINKLE = bpy.data.textures.new('wrinkle', 'CLOUDS'); WRINKLE.noise_scale = 0.045; WRINKLE.noise_depth = 2
 
 def sel(o):
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
@@ -39,163 +47,403 @@ def apply_all(o):
     sel(o); bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     for md in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=md.name)
     return o
+def bevel(o, w, seg=2):
+    md = o.modifiers.new('b', 'BEVEL'); md.width = w; md.segments = seg; md.limit_method = 'ANGLE'; return o
 def sub(o, lv=1):
     md = o.modifiers.new('s', 'SUBSURF'); md.levels = lv; md.render_levels = lv; return o
+def wrinkle(o, s=0.004):
+    md = o.modifiers.new('w', 'DISPLACE'); md.texture = WRINKLE; md.strength = s; md.mid_level = 0.5; return o
+def orient(o, n):
+    """오브젝트 로컬 Z 를 n 방향으로 (로컬 Y 는 위쪽)"""
+    o.rotation_euler = n.to_track_quat('Z', 'Y').to_euler()
 
 def mesh_obj(name, verts, faces, m):
-    me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update()
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in verts], [], faces); me.update()
     o = bpy.data.objects.new(name, me); scn.collection.objects.link(o)
     return smooth(setmat(o, m))
 
 def loft(name, rings, m, cap0=True, cap1=True):
-    """같은 개수의 꼭짓점 고리들을 이어 붙인 관 (+ 양끝 막음)"""
-    M = len(rings[0]); V = [tuple(v) for r in rings for v in r]; F = []
+    M = len(rings[0]); V = [v for r in rings for v in r]; F = []
     for i in range(len(rings) - 1):
         for j in range(M):
             a, b = i * M + j, i * M + (j + 1) % M
             F.append((a, b, b + M, a + M))
     if cap0:
-        c = len(V); V.append(tuple(sum((Vector(v) for v in rings[0]), Vector()) / M))
+        c = len(V); V.append(sum(rings[0], Vector()) / M)
         for j in range(M): F.append((c, (j + 1) % M, j))
     if cap1:
-        c = len(V); V.append(tuple(sum((Vector(v) for v in rings[-1]), Vector()) / M)); o = (len(rings) - 1) * M
+        c = len(V); V.append(sum(rings[-1], Vector()) / M); o = (len(rings) - 1) * M
         for j in range(M): F.append((c, o + j, o + (j + 1) % M))
     return mesh_obj(name, V, F, m)
 
-def quilt(t, ch, puff, sharp=0.55):
-    """퀼팅 부풀림: 채널 안에서 가운데 볼록, 박음선에서 쏙 들어감"""
-    f = (t / ch) % 1.0
-    return 1.0 + puff * (math.sin(math.pi * f) ** sharp) - puff * 0.5
+def tube(name, pts, r, m, res=1, closed=False):
+    cd = bpy.data.curves.new(name, 'CURVE'); cd.dimensions = '3D'; cd.bevel_depth = r; cd.bevel_resolution = res
+    cd.use_fill_caps = True
+    sp = cd.splines.new('POLY'); sp.points.add(len(pts) - 1); sp.use_cyclic_u = closed
+    for p, c in zip(sp.points, pts): p.co = (*c, 1)
+    o = bpy.data.objects.new(name, cd); scn.collection.objects.link(o); setmat(o, m)
+    sel(o); bpy.ops.object.convert(target='MESH'); return smooth(bpy.context.object)
+
+class Boxes:
+    """작은 상자(지퍼 이빨 등)를 한 메시에 모아 만들기"""
+    def __init__(self): self.V, self.F = [], []
+    def add(self, c, ax, ay, az):
+        b = len(self.V)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                for sz in (-1, 1): self.V.append(c + ax * sx + ay * sy + az * sz)
+        for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+            self.F.append(tuple(b + i for i in f))
+    def build(self, name, m): return mesh_obj(name, self.V, self.F, m)
 
 def ease(a, b, f):
     f = max(0, min(1, f)); f = f * f * (3 - 2 * f); return a + (b - a) * f
 
+def text(s, pos, n, size):
+    bpy.ops.object.text_add(location=(0, 0, 0))
+    t = bpy.context.object; t.data.body = s; t.data.size = size; t.data.extrude = 0.0012
+    t.data.align_x = 'CENTER'; t.data.align_y = 'CENTER'
+    sel(t); bpy.ops.object.convert(target='MESH'); t = bpy.context.object
+    t.location = pos; orient(t, n)
+    return setmat(t, LOGO)
+
+def small_box(pos, n, sx, sy, sz, m, bev):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=pos)
+    o = bpy.context.object; o.scale = (sx, sy, sz); orient(o, n); bevel(o, bev, 2)
+    return smooth(setmat(o, m))
+
+# ═════════════════════════════════ 재킷 ═════════════════════════════════
 def jacket(cfg):
-    """cfg: h0(밑단) h1(어깨선) ch(퀼팅 간격) puff chunk hood collar glossy"""
-    parts = []
+    P = []
     h0, h1, ch, puff, k = cfg['h0'], cfg['h1'], cfg['ch'], cfg['puff'], cfg['chunk']
-    M = 40
-    # ── 몸판: 높이별 타원 단면 (엉덩이→허리→가슴→어깨) + 가로 퀼팅 ──
+    chev = cfg.get('chevron', 0.0)
+    SH = 0.13 * k                 # 어깨선 → 목둘레 높이
+    ztop = h1 + SH
+    neck = 0.105 * k
+    EXP = 2.3                     # 단면 슈퍼타원 지수 (원통보다 살짝 각진 몸통)
+
     def half(z):
         u = (z - h0) / (h1 - h0)
-        rx = ease(0.27, 0.255, u / 0.35) if u < 0.35 else ease(0.255, 0.29, (u - 0.35) / 0.55)
-        ry = ease(0.19, 0.175, u / 0.35) if u < 0.35 else ease(0.175, 0.2, (u - 0.35) / 0.55)
+        rx = ease(0.27, 0.252, u / 0.35) if u < 0.35 else ease(0.252, 0.292, (u - 0.35) / 0.55)
+        ry = ease(0.185, 0.172, u / 0.35) if u < 0.35 else ease(0.172, 0.198, (u - 0.35) / 0.55)
         return rx * k, ry * k
+    rx1, ry1 = half(h1)
+
+    def quilt(t, sharp=0.42):
+        f = (t / ch + cfg.get('phase', 0.0)) % 1.0
+        return 1.0 + puff * (math.sin(math.pi * f) ** sharp) - puff * 0.55
+
+    def base(z, a):
+        if z <= h1:
+            rx, ry = half(z); yo = 0.0
+        else:
+            f = math.asin(min(1.0, (z - h1) / SH)) / (math.pi / 2)
+            rx = ease(rx1, neck, f); ry = ease(ry1, neck * 0.95, f); yo = 0.018 * f
+        c, s = math.cos(a), math.sin(a)
+        px = math.copysign(abs(c) ** (2 / EXP), c) * rx
+        py = math.copysign(abs(s) ** (2 / EXP), s) * ry * (1.05 if s > 0 else 1.0)
+        n = Vector((px / rx ** 2, py / ry ** 2, 0)).normalized()
+        return Vector((px, py + yo, z)), n, rx
+
+    def surf(z, a, off=0.0):
+        """몸판 표면 점과 바깥 방향 (퀼팅 포함)"""
+        p, n, rx = base(z, a)
+        if z <= h1: q = quilt(z - h0 + chev * abs(math.cos(a)) * rx)
+        else:
+            f = math.asin(min(1.0, (z - h1) / SH)) / (math.pi / 2)
+            q = 1.0 + puff * 0.25 * math.sin(f * math.pi)
+        return Vector((p.x * q, p.y * q, z)) + n * off, n
+
+    M = 64
+    ANG = [-math.pi / 2 + 2 * math.pi * j / M for j in range(M)]  # j=0 이 정면 가운데
+    # ── 몸판 ──
     rings = []
-    steps = int((h1 - h0) / ch * 8)
+    steps = int((h1 - h0) / ch * cfg.get('rpc', 12))
+    ZS = [h0 + (h1 - h0) * i / steps for i in range(steps + 1)]
     for i in range(steps + 1):
         z = h0 + (h1 - h0) * i / steps
-        rx, ry = half(z); q = quilt(z - h0, ch, puff)
-        rings.append([Vector((math.cos(a) * rx * q, math.sin(a) * ry * q, z)) for a in (2 * math.pi * j / M for j in range(M))])
-    # 어깨 경사 → 목둘레
-    rx1, ry1 = half(h1); neck = 0.11 * k
-    for i in range(1, 9):
-        f = i / 8; z = h1 + 0.13 * k * math.sin(f * math.pi / 2)
-        rx = ease(rx1, neck, f); ry = ease(ry1, neck * 0.95, f)
-        q = 1.0 + puff * 0.3 * math.sin(f * math.pi)
-        rings.append([Vector((math.cos(a) * rx * q, math.sin(a) * ry * q + 0.015 * f, z)) for a in (2 * math.pi * j / M for j in range(M))])
-    body = loft('body', rings, SHELL)
-    parts.append(body)
-    # 밑단 립 (도톰한 띠)
-    bpy.ops.mesh.primitive_torus_add(major_radius=1, minor_radius=0.05, major_segments=40, minor_segments=10, location=(0, 0, h0 + 0.01))
-    hb = bpy.context.object; rx0, ry0 = half(h0); hb.scale = (rx0 * 1.0, ry0 * 1.0, 0.6 * k)
-    parts.append(smooth(setmat(hb, SHELL if cfg.get('hemShell') else CUFF)))
+        rings.append([surf(z, a)[0] for a in ANG])
+    for i in range(1, 11):
+        z = h1 + SH * math.sin(i / 10 * math.pi / 2)
+        rings.append([surf(z, a)[0] for a in ANG])
+    body = loft('body', rings, SHELL, cap0=False, cap1=True)
+    wrinkle(body, 0.0035 * k)
+    P.append(body)
+    # 박음선 (몸판 가로, V자면 옆으로 내려감)
+    for kk in range(1, int((h1 - h0) / ch) + 2):
+        runs, cur = [], []
+        for a in ANG[2:-1]:  # 앞 지퍼 자리는 비움
+            z = h0 + (kk - cfg.get('phase', 0.0)) * ch
+            for _ in range(3): z = h0 + (kk - cfg.get('phase', 0.0)) * ch - chev * abs(math.cos(a)) * base(z, a)[2]
+            if h0 + 0.03 < z < h1 - 0.005: cur.append(surf(z, a, 0.0028)[0])
+            elif cur: runs.append(cur); cur = []
+        if cur: runs.append(cur)
+        for r in runs:
+            if len(r) >= 3: P.append(tube('seam', r, 0.0028, STITCH, res=0))
+    # 안감: 밑단 안쪽으로 살짝 보이게
+    lr = []; qmin = (1 - 0.55 * puff) * 0.95
+    for i in range(4):
+        f = i / 3; z = h0 + 0.004 + 0.12 * f
+        lr.append([Vector((p.x * qmin, p.y * qmin, z)) for p in (base(z, a)[0] for a in ANG)])
+    P.append(loft('lining', lr, LINING, cap0=False, cap1=True))
 
-    # ── 소매: 어깨에서 손목까지 살짝 바깥으로 벌어진 관 + 퀼팅 + 시보리 ──
+    # ── 밑단 ──
+    hem = [surf(h0 + 0.012, a, 0.004)[0] for a in ANG]
+    if cfg.get('hem') == 'binding':
+        P.append(tube('hem', hem, 0.016 * k, SHELL, res=2, closed=True))
+        P.append(tube('hemSt', [surf(h0 + 0.034, a, 0.0015)[0] for a in ANG], 0.0022, STITCH, res=0, closed=True))
+    else:
+        P.append(tube('hem', hem, 0.024 * k, SHELL, res=3, closed=True))
+    if cfg.get('hemCord'):
+        # 밑단 조임끈: 양옆 아일렛에서 나온 끈 + 스토퍼
+        for s in (-1, 1):
+            a = -math.pi / 2 + s * 0.75
+            p, n = surf(h0 + 0.02, a, 0.02)
+            pts = [p, p + n * 0.012 + Vector((0, 0, -0.03)), p + n * 0.02 + Vector((s * 0.008, 0, -0.08)), p + n * 0.022 + Vector((s * 0.01, 0, -0.12))]
+            P.append(tube('cord', pts, 0.0045, CORD, res=1))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.013, depth=0.032, location=pts[2])
+            st = bpy.context.object; bevel(st, 0.006, 2); P.append(smooth(setmat(st, TOGGLE)))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.0065, depth=0.022, location=pts[3] + Vector((0, 0, -0.008)))
+            P.append(smooth(setmat(bpy.context.object, TOGGLE)))
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.008, minor_radius=0.0025, major_segments=14, minor_segments=6, location=p)
+            ey = bpy.context.object; orient(ey, n); P.append(smooth(setmat(ey, ZIP)))
+
+    # ── 소매: 어깨 → 팔꿈치(살짝 굽음) → 손목, 퀼팅 + 박음선 + 손목 마감 ──
     for s in (-1, 1):
-        a = Vector((s * (rx1 - 0.05 * k), 0.01, h1 - 0.01))
-        b = Vector((s * (rx1 + 0.12 * k), -0.03, h0 + 0.06))
-        ax = (b - a); L = ax.length; d = ax.normalized()
-        side = Vector((0, 1, 0)).cross(d).normalized(); up = d.cross(side).normalized()
-        sr = []
-        n = int(L / ch * 8)
-        for i in range(n + 1):
-            t = i / n; c = a + ax * t
-            r = (0.105 - 0.025 * t) * k * quilt(t * L, ch * 0.9, puff * 0.9)
-            sr.append([c + (side * math.cos(q) + up * math.sin(q)) * r for q in (2 * math.pi * j / 24 for j in range(24))])
-        parts.append(loft('sleeve', sr, SHELL, cap0=True))
-        # 어깨 이음: 둥근 어깨 볼륨
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.118 * k, location=a + Vector((-s * 0.01, 0, 0.0)))
-        sh = bpy.context.object; sh.scale = (1.0, 0.95, 0.9); parts.append(smooth(setmat(sh, SHELL)))
-        # 시보리
-        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.075 * k, depth=0.07, location=b + d * 0.03)
-        cu = bpy.context.object; cu.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
-        md = cu.modifiers.new('b', 'BEVEL'); md.width = 0.015; md.segments = 2
-        parts.append(smooth(setmat(cu, CUFF)))
+        A = Vector((s * (rx1 - 0.045 * k), 0.008, h1 - 0.012))
+        W = Vector((s * (rx1 + 0.1 * k), -0.075, h0 + 0.035 + cfg.get('sleeveUp', 0)))
+        E = Vector((s * (rx1 + 0.088 * k), 0.02, (A.z + W.z) / 2 + 0.03))
+        C = 2 * E - (A + W) / 2
+        def bez(t): return A * (1 - t) ** 2 + C * 2 * t * (1 - t) + W * t * t
+        def tan(t): return ((C - A) * 2 * (1 - t) + (W - C) * 2 * t).normalized()
+        n = 90; ts = [i / n for i in range(n + 1)]
+        L = [0.0]
+        for i in range(1, n + 1): L.append(L[-1] + (bez(ts[i]) - bez(ts[i - 1])).length)
+        Ltot = L[-1]
+        ref = Vector((0, -1, 0))
+        frames = []
+        for t in ts:
+            T = tan(t); side = ref.cross(T).normalized(); up = T.cross(side).normalized(); frames.append((T, side, up))
+        R0, R1 = 0.112 * k, 0.082 * k
+        def srad(i, th):
+            t = ts[i]
+            f = (L[i] / (ch * 0.92)) % 1.0
+            q = 1.0 + puff * 0.95 * (math.sin(math.pi * f) ** 0.42) - puff * 0.52
+            r = (R0 + (R1 - R0) * t) * q
+            el = math.exp(-((t - 0.52) / 0.07) ** 2)  # 팔꿈치 안쪽 주름
+            r *= 1 + 0.05 * el * max(0.0, math.cos(th - math.pi / 2)) * math.sin(th * 5) ** 2
+            return r
+        def ring_at(i, off=0.0, cnt=40):
+            c = bez(ts[i]); T, side, up = frames[i]
+            return [c + (side * math.cos(th) + up * math.sin(th)) * (srad(i, th) + off) for th in (2 * math.pi * j / cnt for j in range(cnt))]
+        sl = loft('sleeve', [ring_at(i) for i in range(n + 1)], SHELL, cap0=True, cap1=False)
+        wrinkle(sl, 0.003 * k)
+        P.append(sl)
+        kk = 1
+        while kk * ch * 0.92 < Ltot - 0.02:
+            target = kk * ch * 0.92; i = min(range(len(L)), key=lambda q: abs(L[q] - target))
+            P.append(tube('sseam', ring_at(i, 0.0015, 32), 0.0026, STITCH, res=0, closed=True)); kk += 1
+        # 어깨 볼륨 + 진동 박음선
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.12 * k, location=A + Vector((-s * 0.012, 0, 0.004)))
+        sh = bpy.context.object; sh.scale = (1.0, 0.95, 0.88); wrinkle(sh, 0.003); P.append(smooth(setmat(sh, SHELL)))
+        P.append(tube('arm', ring_at(6, 0.004, 32), 0.0028, STITCH, res=0, closed=True))
+        # 손목 마감
+        T, side, up = frames[-1]
+        rw = srad(n, 0)
+        if cfg.get('cuff') == 'rib':
+            RR = []
+            for i2 in range(7):
+                f = i2 / 6; c = W + T * (-0.01 + 0.06 * f)
+                rr = rw * (0.86 - 0.08 * f)
+                RR.append([c + (side * math.cos(th) + up * math.sin(th)) * rr * (1 + 0.045 * math.cos(th * 28)) for th in (2 * math.pi * j / 112 for j in range(112))])
+            P.append(loft('cuff', RR, CUFF, cap0=False, cap1=False))
+            endc, endr = W + T * 0.05, rw * 0.76
+        else:
+            P.append(tube('bind', [W + T * 0.004 + (side * math.cos(th) + up * math.sin(th)) * (rw * 0.93) for th in (2 * math.pi * j / 40 for j in range(40))], 0.014 * k, SHELL, res=2, closed=True))
+            endc, endr = W + T * 0.006, rw * 0.8
+        bpy.ops.mesh.primitive_circle_add(vertices=24, radius=endr, fill_type='NGON', location=endc - T * 0.012)
+        dk = bpy.context.object; orient(dk, T); P.append(smooth(setmat(dk, LINING)))
+        # 소매 라벨 (왼팔 위쪽 바깥)
+        if cfg.get('sleeveLabel') and s == 1:
+            i = 22; c = bez(ts[i]); T2, side2, up2 = frames[i]
+            th = 0.35
+            nrm = (side2 * math.cos(th) + up2 * math.sin(th)).normalized()
+            if nrm.x < 0: nrm = -nrm
+            pos = c + nrm * (srad(i, th) + 0.004)
+            P.append(small_box(pos, nrm, 0.05, 0.028, 0.004, PATCH, 0.003))
+            P.append(text('SPAO', pos + nrm * 0.0045, nrm, 0.022))
 
-    # ── 칼라 / 후드 ──
-    ztop = h1 + 0.13 * k
-    if cfg.get('collar'):
-        H = cfg['collar']
-        rings = []
-        for i in range(9):
-            f = i / 8; z = ztop - 0.03 + H * f
-            r = neck * (1.06 + 0.12 * f) * (1 + puff * 0.35 * math.sin(f * math.pi))
-            rings.append([Vector((math.cos(a) * r, math.sin(a) * r * 0.95 + 0.015, z)) for a in (2 * math.pi * j / 32 for j in range(32))])
-        # 안쪽 면 (두께감)
-        inner = [[Vector((v.x * 0.82, (v.y - 0.015) * 0.82 + 0.015, v.z)) for v in r] for r in reversed(rings)]
-        parts.append(loft('collar', rings + inner, SHELL, cap0=False, cap1=False))
+    # ── 칼라 ──
+    cz0 = ztop - 0.025
+    CH = cfg.get('collar', 0.05)
+    def crad(f): return neck * (1.05 + 0.1 * f) * (1 + puff * 0.4 * math.sin(f * math.pi))
+    crings = []
+    for i in range(10):
+        f = i / 9; z = cz0 + CH * f; r = crad(f)
+        crings.append([Vector((math.cos(a) * r, math.sin(a) * r * 0.95 + 0.018, z)) for a in ANG])
+    inner = [[Vector((v.x * 0.85, (v.y - 0.018) * 0.85 + 0.018, v.z)) for v in r] for r in reversed(crings)]
+    col = loft('collar', crings, SHELL, cap0=False, cap1=False); wrinkle(col, 0.002); P.append(col)
+    P.append(loft('collarIn', inner, LINING, cap0=False, cap1=False))
+    P.append(tube('collarEdge', [Vector((v.x * 0.925, (v.y - 0.018) * 0.925 + 0.018, v.z)) for v in crings[-1]], 0.009 * k + 0.004, SHELL, res=2, closed=True))
+    if CH > 0.1:
+        P.append(tube('cseam', [v + Vector((v.x, v.y - 0.018, 0)).normalized() * 0.0015 for v in crings[4][2:-1]], 0.0026, STITCH, res=0))
+    def collar_front(z):
+        f = max(0.0, min(1.0, (z - cz0) / CH))
+        return Vector((0, -crad(f) * 0.95 + 0.018, z))
+
+    # ── 후드 (씬라이트): 등 뒤로 넘긴 후드 + 테두리 + 가운데 박음선 + 스트링 ──
     if cfg.get('hood'):
-        # 벗어서 등 뒤로 넘긴 후드: 둥근 주머니 모양, 앞쪽은 열려 있음
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.2 * k, location=(0, 0.17 * k, ztop - 0.1))
-        hd = bpy.context.object; hd.scale = (1.0, 0.72, 0.8); hd.rotation_euler = (math.radians(-10), 0, 0)
+        hc = Vector((0, 0.17 * k, ztop - 0.09)); hr = 0.2 * k
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=20, radius=hr, location=hc)
+        hd = bpy.context.object; hd.scale = (1.0, 0.72, 0.8)
         apply_all(hd)
         bm = bmesh.new(); bm.from_mesh(hd.data)
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0.06 * k, 0), plane_no=(0, -1, 0), clear_outer=True)
+        bnd = [v.co.copy() for v in bm.verts if v.is_boundary]
         bm.to_mesh(hd.data); bm.free()
-        md = hd.modifiers.new('so', 'SOLIDIFY'); md.thickness = 0.035; md.offset = 1
-        parts.append(smooth(setmat(hd, SHELL)))
-        # 후드 둘레 테두리
-        bpy.ops.mesh.primitive_torus_add(major_radius=neck * 1.15, minor_radius=0.03 * k, major_segments=32, minor_segments=8, location=(0, 0.02, ztop - 0.01))
-        hr = bpy.context.object; hr.scale = (1.05, 0.95, 1)
-        parts.append(smooth(setmat(hr, SHELL)))
-
-    # ── 지퍼: 몸판 정면을 따라 내려오는 띠 + 손잡이 ──
-    top = ztop + (cfg.get('collar') or 0.0) - 0.02
-    pts = []
-    n = 60
-    for i in range(n + 1):
-        z = h0 + 0.02 + (top - h0 - 0.02) * i / n
-        if z <= h1:
-            rx, ry = half(z); y = -ry * quilt(z - h0, ch, puff) - 0.004
-        elif z <= ztop:
-            f = math.asin(min(1, (z - h1) / (0.13 * k))) / (math.pi / 2)
-            y = -ease(ry1, neck * 0.95, f) * (1.0 + puff * 0.3 * math.sin(f * math.pi)) + 0.015 * f - 0.004
-        else:
-            f = (z - ztop + 0.03) / max(0.01, cfg.get('collar') or 0.01)
-            y = -neck * (1.06 + 0.12 * f) * (1 + puff * 0.35 * math.sin(f * math.pi)) * 0.95 + 0.015 - 0.004
-        pts.append((0, y, z))
-    cd = bpy.data.curves.new('zip', 'CURVE'); cd.dimensions = '3D'; cd.bevel_depth = 0.008; cd.bevel_resolution = 1
-    sp = cd.splines.new('POLY'); sp.points.add(len(pts) - 1)
-    for p, c in zip(sp.points, pts): p.co = (*c, 1)
-    zo = bpy.data.objects.new('zip', cd); scn.collection.objects.link(zo); setmat(zo, ZIP)
-    sel(zo); bpy.ops.object.convert(target='MESH'); zo = bpy.context.object; zo.scale = (1.6, 1, 1); parts.append(smooth(zo))
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, pts[-3][1] - 0.012, pts[-3][2] - 0.04))
-    pull = bpy.context.object; pull.scale = (0.022, 0.008, 0.06)
-    md = pull.modifiers.new('b', 'BEVEL'); md.width = 0.006; md.segments = 2
-    parts.append(smooth(setmat(pull, ZIP)))
-    # 주머니 박음선 (사선 슬릿)
-    if cfg.get('pockets'):
+        md = hd.modifiers.new('so', 'SOLIDIFY'); md.thickness = 0.03; md.offset = 1
+        wrinkle(hd, 0.003); P.append(smooth(setmat(hd, SHELL)))
+        cen = sum(bnd, Vector()) / len(bnd)
+        bnd.sort(key=lambda v: math.atan2(v.z - cen.z, v.x - cen.x))
+        P.append(tube('hoodRim', bnd, 0.016 * k, SHELL, res=2, closed=True))
+        cl = []
+        for i in range(25):
+            th = math.radians(-60 + 210 * i / 24)
+            v = hc + Vector((0, 0.72 * hr * math.cos(th), 0.8 * hr * math.sin(th))) * 1.012
+            if v.y > 0.06 * k + 0.012: cl.append(v)
+        if len(cl) > 2: P.append(tube('hoodSeam', cl, 0.0028, STITCH, res=0))
         for s in (-1, 1):
-            z = h0 + (h1 - h0) * 0.28; rx, ry = half(z)
-            bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.008, depth=0.14, location=(s * rx * 0.62, -ry * 0.98 - 0.02, z))
-            pk = bpy.context.object; pk.rotation_euler = (0, math.radians(s * 18), 0)
-            parts.append(smooth(setmat(pk, ZIP)))
-    return parts
+            a = -math.pi / 2 + s * 0.42
+            pts = [collar_front(cz0 + 0.03) + Vector((s * 0.05, -0.004, 0))]
+            for z in (ztop - 0.04, ztop - 0.1, ztop - 0.17, ztop - 0.23):
+                pts.append(surf(z, a + s * 0.3 * (ztop - z), 0.012)[0])
+            P.append(tube('cord', pts, 0.0048, CORD, res=1))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.0075, depth=0.03, location=pts[-1] + Vector((0, 0, -0.012)))
+            ag = bpy.context.object; bevel(ag, 0.003, 2); P.append(smooth(setmat(ag, TOGGLE)))
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.008, minor_radius=0.0025, major_segments=14, minor_segments=6, location=pts[0] + Vector((0, -0.002, 0.004)))
+            ey = bpy.context.object; orient(ey, Vector((0, -1, 0))); P.append(smooth(setmat(ey, ZIP)))
 
-def stand(h0, top):
-    """나무 받침 + 기둥 + 크림색 마네킹 목"""
+    # ── 앞 여밈 ──
+    zip_top = cz0 + CH - 0.012
+    path = []
+    N = 140
+    # 몸판은 몸 메시의 고리 높이 그대로 따라감 (퀼팅 골에 묻히지 않게)
+    for z in ZS:
+        if z >= h0 + 0.02: path.append(surf(z, -math.pi / 2, 0.0))
+    for i in range(1, 11):
+        z = h1 + SH * math.sin(i / 10 * math.pi / 2)
+        if z <= ztop - 0.03: path.append(surf(z, -math.pi / 2, 0.0))
+    for i in range(N // 4 + 1):
+        z = ztop - 0.03 + (zip_top - ztop + 0.03) * i / (N // 4)
+        path.append((collar_front(z), Vector((0, -1, 0))))
+    if cfg.get('placket'):
+        # 똑딱이 덧단: 가운데 위로 두툼한 띠 + 박음선 + 스냅 단추
+        lw = 0.032
+        V, F = [], []
+        for p, nn in path:
+            for sx in (-1, -0.6, 0.6, 1):
+                V.append(p + Vector((lw * sx, 0, 0)) + nn * (0.016 if abs(sx) < 1 else 0.006))
+        for i in range(len(path) - 1):
+            for j in range(3):
+                a = i * 4 + j; F.append((a, a + 4, a + 5, a + 1))
+        pl = mesh_obj('placket', V, F, SHELL); md = pl.modifiers.new('so', 'SOLIDIFY'); md.thickness = 0.006
+        P.append(pl)
+        for sx in (-1, 1):
+            P.append(tube('pst', [p + Vector((sx * (lw - 0.007), 0, 0)) + nn * 0.0125 for p, nn in path[2:-2]], 0.0022, STITCH, res=0))
+        zz = h0 + 0.09
+        while zz < zip_top - 0.04:
+            p, nn = min(path, key=lambda q: abs(q[0].z - zz))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.012, depth=0.006, location=p + nn * 0.02)
+            sn = bpy.context.object; orient(sn, nn); bevel(sn, 0.0025, 2); P.append(smooth(setmat(sn, BRASS)))
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.006, minor_radius=0.0018, major_segments=14, minor_segments=6, location=p + nn * 0.0235)
+            tr = bpy.context.object; orient(tr, nn); P.append(smooth(setmat(tr, BRASS)))
+            zz += 0.115
+    else:
+        # 지퍼 천 (양쪽 띠)
+        V, F = [], []
+        for p, nn in path:
+            for sx in (-0.012, -0.002, 0.002, 0.012): V.append(p + Vector((sx, 0, 0)) + nn * 0.004)
+        for i in range(len(path) - 1):
+            for j in (0, 2):
+                a = i * 4 + j; F.append((a, a + 4, a + 5, a + 1))
+        tp = mesh_obj('tape', V, F, TAPE); md = tp.modifiers.new('so', 'SOLIDIFY'); md.thickness = 0.003
+        P.append(tp)
+        # 이빨: 번갈아 맞물림
+        bx = Boxes(); step = 0.0085; acc = 0; tog = 1
+        for i in range(1, len(path)):
+            p, nn = path[i]; acc += (path[i][0] - path[i - 1][0]).length
+            if acc < step: continue
+            acc = 0; tog *= -1
+            T = (path[i][0] - path[i - 1][0]).normalized()
+            bx.add(p + Vector((0.0028 * tog, 0, 0)) + nn * 0.0072, Vector((0.0042, 0, 0)), T * 0.0021, nn * 0.0022)
+        P.append(bx.build('teeth', ZIP))
+        # 손잡이: 슬라이더 + 탭 (+ 파스텔은 끈 고리)
+        sp_, sn_ = path[-5]
+        P.append(small_box(sp_ + sn_ * 0.011, sn_, 0.017, 0.024, 0.009, ZIP, 0.003))
+        big = cfg.get('bigPull'); tl = 0.05 if big else 0.034
+        P.append(small_box(sp_ + sn_ * 0.017 + Vector((0, 0, -tl / 2 - 0.004)), sn_, 0.018 if big else 0.013, tl, 0.004, ZIP, 0.004))
+        if big:
+            lp = [sp_ + sn_ * 0.019 + Vector((0.012 * math.sin(t), 0, -tl - 0.004 - 0.016 * (1 - math.cos(t)))) for t in (math.pi * 2 * i / 16 for i in range(17))]
+            P.append(tube('pullLoop', lp, 0.0035, CORD, res=1))
+        if cfg.get('chinGuard'):
+            p = collar_front(cz0 + CH - 0.035)
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.032, location=p + Vector((0, -0.008, 0)))
+            cg = bpy.context.object; cg.scale = (1.0, 0.32, 0.95); P.append(smooth(setmat(cg, SHELL)))
+
+    # ── 주머니 ──
+    pk = cfg.get('pockets')
+    zp = h0 + (h1 - h0) * 0.26
+    if pk == 'zip':
+        for s in (-1, 1):
+            pts = [surf(zp - 0.05 + 0.13 * f, -math.pi / 2 + s * (0.62 + 0.18 * f), 0.003)[0] for f in (i / 11 for i in range(12))]
+            P.append(tube('pzip', pts, 0.0042, TAPE, res=1))
+            p, nn = surf(zp + 0.07, -math.pi / 2 + s * 0.79, 0.009)
+            P.append(small_box(p + Vector((0, 0, -0.012)), nn, 0.01, 0.026, 0.004, ZIP, 0.003))
+    elif pk == 'flap':
+        for s in (-1, 1):
+            a0, a1 = -math.pi / 2 + s * 0.45, -math.pi / 2 + s * 1.0
+            z0, z1 = zp - 0.01, zp + 0.065
+            nu, nv = 14, 6
+            V, F = [], []
+            for iv in range(nv + 1):
+                for iu in range(nu + 1):
+                    a = a0 + (a1 - a0) * iu / nu; z = z0 + (z1 - z0) * iv / nv
+                    edge = min(iu, nu - iu, iv) / 2
+                    V.append(surf(z, a, 0.007 + 0.006 * min(1, edge))[0])
+            for iv in range(nv):
+                for iu in range(nu):
+                    a = iv * (nu + 1) + iu
+                    F.append((a, a + 1, a + nu + 2, a + nu + 1) if s < 0 else (a, a + nu + 1, a + nu + 2, a + 1))
+            fl = mesh_obj('flap', V, F, SHELL); md = fl.modifiers.new('so', 'SOLIDIFY'); md.thickness = 0.008; sub(fl, 1)
+            P.append(fl)
+            P.append(tube('fst', [surf(z0 + 0.012, a0 + (a1 - a0) * f, 0.016)[0] for f in (i / 12 for i in range(13))], 0.002, STITCH, res=0))
+            p, nn = surf(z0 + 0.024, (a0 + a1) / 2, 0.021)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.01, depth=0.005, location=p)
+            sn = bpy.context.object; orient(sn, nn); bevel(sn, 0.002, 2); P.append(smooth(setmat(sn, BRASS)))
+
+    # ── 가슴 로고 패치 (베이직) ──
+    if cfg.get('chestLogo'):
+        p, nn = surf(h1 - 0.12, -math.pi / 2 + 0.5, 0.006)
+        P.append(small_box(p, nn, 0.075, 0.032, 0.005, PATCH, 0.008))
+        P.append(text('SPAO', p + nn * 0.0035, nn, 0.028))
+    return P
+
+def stand(h0, top, k):
     P = []
-    bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=0.42, depth=0.14, location=(0, 0, 0.07))
-    b = bpy.context.object; md = b.modifiers.new('b', 'BEVEL'); md.width = 0.04; md.segments = 3
-    P.append(smooth(setmat(b, BASE)))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.035, depth=h0, location=(0, 0, h0 / 2 + 0.1))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.42, depth=0.12, location=(0, 0, 0.06))
+    b = bpy.context.object; bevel(b, 0.035, 3); P.append(smooth(setmat(b, BASE)))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.41, minor_radius=0.012, major_segments=48, minor_segments=8, location=(0, 0, 0.11))
+    P.append(smooth(setmat(bpy.context.object, BRASS)))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.06, depth=0.05, location=(0, 0, 0.145))
+    c = bpy.context.object; bevel(c, 0.012, 2); P.append(smooth(setmat(c, BRASS)))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.03, depth=h0, location=(0, 0, h0 / 2 + 0.1))
     P.append(smooth(setmat(bpy.context.object, POLE)))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.075, depth=0.14, location=(0, 0.01, top + 0.05))
-    n = bpy.context.object; md = n.modifiers.new('b', 'BEVEL'); md.width = 0.03; md.segments = 3
-    P.append(smooth(setmat(n, FORM)))
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=0.05, location=(0, 0.01, top + 0.13))
-    k = bpy.context.object; k.scale = (1, 1, 0.5); P.append(smooth(setmat(k, POLE)))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.072 * k, depth=0.16, location=(0, 0.015, top + 0.04))
+    nk = bpy.context.object; bevel(nk, 0.025, 3); P.append(smooth(setmat(nk, FORM)))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.076 * k, depth=0.022, location=(0, 0.015, top + 0.13))
+    cap = bpy.context.object; bevel(cap, 0.008, 2); P.append(smooth(setmat(cap, POLE)))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=0.022, location=(0, 0.015, top + 0.15))
+    P.append(smooth(setmat(bpy.context.object, BRASS)))
     return P
 
 def asset(name, parts):
@@ -210,16 +458,16 @@ def asset(name, parts):
     return root
 
 CFG = {
-    'PufferThin':   dict(h0=0.8, h1=1.42, ch=0.075, puff=0.07, chunk=1.0, hood=True, pockets=True),
-    'PufferPastel': dict(h0=0.92, h1=1.42, ch=0.15, puff=0.2, chunk=1.18, collar=0.17, hemShell=True),
-    'PufferBasic':  dict(h0=0.72, h1=1.42, ch=0.115, puff=0.13, chunk=1.08, collar=0.12, pockets=True),
+    'PufferThin':   dict(h0=0.8, h1=1.42, ch=0.072, puff=0.075, chunk=1.0, hood=True, collar=0.05, pockets='zip', hem='binding', cuff='binding', sleeveLabel=True),
+    'PufferPastel': dict(h0=0.92, h1=1.42, ch=0.15, puff=0.21, chunk=1.18, collar=0.19, chevron=0.22, phase=0.3, rpc=18, cuff='rib', hemCord=True, chinGuard=True, bigPull=True, sleeveLabel=True, sleeveUp=0.04),
+    'PufferBasic':  dict(h0=0.72, h1=1.42, ch=0.115, puff=0.13, chunk=1.08, collar=0.13, placket=True, pockets='flap', cuff='rib', chestLogo=True),
 }
 for i, (name, cfg) in enumerate(CFG.items()):
     parts = jacket(cfg)
-    top = cfg['h1'] + 0.13 * cfg['chunk'] + (cfg.get('collar') or 0)
-    parts += stand(cfg['h0'], top)
+    top = cfg['h1'] + 0.13 * cfg['chunk'] + cfg.get('collar', 0.05) - 0.06
+    parts += stand(cfg['h0'], top, cfg['chunk'])
     r = asset(name, parts)
-    r.location.x = (i - 1) * 1.2  # 미리보기용 배치 (three.js 에서 다시 배치)
+    r.location.x = (i - 1) * 1.2
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'blender', 'outfits.blend'))
 for o in scn.objects:

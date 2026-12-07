@@ -299,18 +299,29 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
       PufferPastel: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.18, iridescence: 0.7, iridescenceIOR: 1.6 }),
       PufferBasic: (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.78, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.35) }),
     };
+    const LINING = { PufferBasic: 0xc8452e, PufferPastel: 0xfaf6ff };
     for (const [name, col, x, z, ry, product, zid] of LINEUP) {
       const src = outfits.scene.getObjectByName(name);
       if (!src) continue;
       const o = src.clone(true);
       const shell = look[name](col);
-      const trim = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.82), roughness: 0.9 });
-      const zip = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.7), roughness: 0.4, metalness: 0.2 });
+      const c = new THREE.Color(col);
+      const tone = (f) => c.clone().multiplyScalar(f);
+      const std = (color, rough = 0.9, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra });
+      const M = {
+        shell,
+        stitch: std(tone(0.72)),
+        tape: std(tone(0.6)),
+        zip: std(0xdfe3e8, 0.3, { metalness: 0.85 }),
+        cuff: new THREE.MeshPhysicalMaterial({ color: tone(0.86), roughness: 0.95, sheen: 0.5, sheenRoughness: 0.6 }),
+        lining: std(LINING[name] ?? tone(0.8), 0.6, { side: THREE.DoubleSide }),
+        cord: std(0xf6f4f0), toggle: std(0x2a2a2a, 0.5), patch: std(0xf7f7f7, 0.7), logo: std(0xda0e2b, 0.6),
+        brass: std(0xd4b06a, 0.35, { metalness: 0.9 }),
+        form: T(0xf3e6d4), pole: T(0x6e4a30), base: T(C.wood),
+      };
       o.traverse((m) => {
         if (!m.isMesh) return;
-        const n = m.material.name;
-        m.material = n === 'shell' ? shell : n === 'cuff' ? trim : n === 'zip' ? zip
-          : n === 'form' ? T(0xf3e6d4) : n === 'pole' ? T(C.woodDark) : n === 'base' ? T(C.wood) : m.material;
+        m.material = M[m.material.name] || m.material;
         m.castShadow = true; m.receiveShadow = true;
       });
       o.position.set(x, 0.02, z); o.rotation.y = ry; o.scale.setScalar(1.05);
