@@ -19,21 +19,27 @@ function tex(w, h, draw) {
   return t;
 }
 
-// 창문 파사드 텍스처 (한 장 = 가로 4칸 × 세로 4층 = 10m × 12m)
-function facadeTex(wall, glass, frame = '#3a3d40', lit = 0.12) {
-  return tex(512, 512, (x, w, h) => {
+// 창문 파사드 텍스처 (한 장 = 가로 4칸 × 세로 4층 = 10m × 12m). 저녁이라 켜진 창은 emissive 로
+function facadeTex(wall, glass, frame = '#3a3d40', lit = 0.45) {
+  const lights = [];
+  const map = tex(512, 512, (x, w, h) => {
     x.fillStyle = wall; x.fillRect(0, 0, w, h);
     const cw = w / 4, ch = h / 4;
     for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
       const px = c * cw + cw * 0.14, py = r * ch + ch * 0.22, ww = cw * 0.72, hh = ch * 0.5;
       x.fillStyle = frame; x.fillRect(px - 3, py - 3, ww + 6, hh + 6);
-      const g = x.createLinearGradient(px, py, px, py + hh);
       const l = rnd() < lit;
-      g.addColorStop(0, l ? '#f3e2b8' : glass); g.addColorStop(1, l ? '#d8c08a' : '#1d2329');
+      const g = x.createLinearGradient(px, py, px, py + hh);
+      g.addColorStop(0, l ? '#ffe2a8' : glass); g.addColorStop(1, l ? '#e0b46a' : '#1d2329');
       x.fillStyle = g; x.fillRect(px, py, ww, hh);
-      x.fillStyle = 'rgba(255,255,255,.08)'; x.fillRect(px, py, ww, hh * 0.25);
+      if (l) lights.push([px, py, ww, hh]);
     }
   });
+  const emissive = tex(512, 512, (x, w, h) => {
+    x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+    for (const [px, py, ww, hh] of lights) { x.fillStyle = `hsl(${36 + rnd() * 10}, 90%, ${55 + rnd() * 20}%)`; x.fillRect(px, py, ww, hh); }
+  });
+  return { map, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 1.1 };
 }
 
 function boxUV(w, h, d, uw, uh) {
@@ -90,7 +96,7 @@ export function buildSurroundings(scene, { PH, road }) {
   while (x < 96) {
     const w = range(12, 22), d = range(12, 18), floors = 2 + Math.floor(rnd() * 4), h = floors * 3.2;
     const wall = walls[Math.floor(rnd() * walls.length)];
-    const mat = new THREE.MeshStandardMaterial({ map: facadeTex(wall, '#5d6f7d'), roughness: 0.75 });
+    const mat = new THREE.MeshStandardMaterial({ ...facadeTex(wall, '#5d6f7d'), roughness: 0.75 });
     const bld = add(new THREE.Mesh(boxUV(w, h - 3.6, d, 10, 12.8), mat));
     bld.position.set(x + w / 2, Y + 3.6 + (h - 3.6) / 2, zFront + d / 2);
     bld.castShadow = bld.receiveShadow = true;
@@ -105,7 +111,7 @@ export function buildSurroundings(scene, { PH, road }) {
     const colors = [['#1f4e79', '#fff'], ['#2e7d32', '#fff'], ['#ffffff', '#222'], ['#b71c1c', '#fff'], ['#f9a825', '#222'], ['#37474f', '#fff']];
     const [bg, fg] = colors[si % colors.length];
     const sg = add(new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w - 2, 9), 1.1),
-      new THREE.MeshStandardMaterial({ map: signTex(shops[si % shops.length], bg, fg), emissive: 0xffffff, emissiveMap: signTex(shops[si % shops.length], bg, fg), emissiveIntensity: 0.25 })));
+      new THREE.MeshStandardMaterial({ map: signTex(shops[si % shops.length], bg, fg), emissive: 0xffffff, emissiveMap: signTex(shops[si % shops.length], bg, fg), emissiveIntensity: 0.9 })));
     sg.rotation.y = Math.PI;
     sg.position.set(x + w / 2, Y + 3.0, zFront - 0.05);
     // 옥상 난간
@@ -134,7 +140,7 @@ export function buildSurroundings(scene, { PH, road }) {
   // ── 3. 왼쪽 저층 건물들 ──────────────────────────
   for (let i = 0; i < 4; i++) {
     const w = range(14, 20), d = range(16, 24), h = range(7, 13);
-    const mat = new THREE.MeshStandardMaterial({ map: facadeTex(walls[i % walls.length], '#56656f'), roughness: 0.8 });
+    const mat = new THREE.MeshStandardMaterial({ ...facadeTex(walls[i % walls.length], '#56656f'), roughness: 0.8 });
     const b = add(new THREE.Mesh(boxUV(w, h, d, 10, 12.8), mat));
     b.position.set(-58 - i * 1.5 - (i % 2) * 22, Y + h / 2, -30 + i * 16);
     b.castShadow = b.receiveShadow = true;
@@ -178,7 +184,7 @@ export function buildSurroundings(scene, { PH, road }) {
   add(trees);
 
   // ── 5. 먼 아파트 단지 ────────────────────────────
-  const aptMat = new THREE.MeshStandardMaterial({ map: facadeTex('#eeeeea', '#7f8f9a', '#c9cbcc', 0.05), roughness: 0.8 });
+  const aptMat = new THREE.MeshStandardMaterial({ ...facadeTex('#eeeeea', '#7f8f9a', '#c9cbcc', 0.35), roughness: 0.8 });
   for (let i = 0; i < 9; i++) {
     const h = range(42, 72), w = range(36, 56);
     const a = add(new THREE.Mesh(boxUV(w, h, 13, 10, 12.8), aptMat));

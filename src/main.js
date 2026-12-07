@@ -7,9 +7,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BUILDING as B, PODIUM as PD, START, ZONES } from './config.js';
 import { PRODUCTS } from './products.js';
 import { buildSurroundings } from './surroundings.js';
+import { addSnowCover, createSnowfall, buildChristmas } from './winter.js';
 
 // ───────────────────────── renderer / scene ─────────────────────────
 const canvas = document.getElementById('scene');
@@ -19,7 +21,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.85;
+renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -32,17 +34,17 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // 실내용 반사
 scene.environment = envRoom;
 scene.environmentIntensity = 0.45;
-scene.fog = new THREE.Fog(0xcfdae4, 140, 560);
+scene.fog = new THREE.Fog(0x55627d, 45, 380); // 눈 내리는 저녁 공기
 
-// sky + sun (흐린 듯 밝은 하늘 — 사진 톤)
+// sky + sun — 겨울 저녁(해 질 녘). 해는 매장 뒤편 지평선 바로 위
 const sky = new Sky();
 sky.scale.setScalar(450);
 scene.add(sky);
-const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(35));
-Object.assign(sky.material.uniforms.turbidity, { value: 6 });
-sky.material.uniforms.rayleigh.value = 1.2;
-sky.material.uniforms.mieCoefficient.value = 0.006;
-sky.material.uniforms.mieDirectionalG.value = 0.8;
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90.4), Math.PI + 0.45);
+sky.material.uniforms.turbidity.value = 9;
+sky.material.uniforms.rayleigh.value = 2.6;
+sky.material.uniforms.mieCoefficient.value = 0.004;
+sky.material.uniforms.mieDirectionalG.value = 0.86;
 sky.material.uniforms.sunPosition.value.copy(sunDir);
 // 실외용 반사: 같은 하늘을 큐브맵으로 구워 금속·유리에 하늘이 비치게
 const envSky = (() => {
@@ -52,12 +54,12 @@ const envSky = (() => {
   for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) s2.material.uniforms[k].value = sky.material.uniforms[k].value;
   s2.material.uniforms.sunPosition.value.copy(sunDir);
   es.add(s2);
-  const g = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x8b8d8f }));
+  const g = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x9aa3b4 }));
   g.rotation.x = -Math.PI / 2; g.position.y = -0.5; es.add(g); // 아래쪽은 지면 색
   return pmrem.fromScene(es, 0, 0.1, 100).texture;
 })();
 
-const sun = new THREE.DirectionalLight(0xfff4e6, 2.6);
+const sun = new THREE.DirectionalLight(0xff9d63, 0.45);
 sun.position.copy(sunDir).multiplyScalar(80);
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(TOUCH ? 2048 : 4096);
@@ -65,7 +67,7 @@ Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, n
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 scene.add(sun);
-scene.add(new THREE.HemisphereLight(0xcfe3f5, 0x6b665e, 0.55));
+scene.add(new THREE.HemisphereLight(0x7186b8, 0x2b2c36, 0.75));
 
 // ───────────────────────── helpers ─────────────────────────
 const colliders = []; // {minX,maxX,minZ,maxZ}
@@ -238,6 +240,7 @@ function flat(w, d, mat, x, z, y = 0, uvUnit = 0) {
   const paint = new THREE.MeshStandardMaterial({ color: 0xe9e6dc, roughness: 0.7 });
   const curb = new THREE.MeshStandardMaterial({ color: 0xa6a5a1, roughness: 0.85 });
 
+  addSnowCover(grass, 1.3); addSnowCover(pavers, 0.85); addSnowCover(tiles, 0.8); addSnowCover(asphalt, 0.32); addSnowCover(curb, 1.1);
   const PH = PD.height, SZ1 = PD.z1 + PD.stair.run * PD.stair.steps;
   flat(900, 900, grass, 0, 0, -PH - 0.01, 3);
   flat(PD.x1 - PD.x0, PD.z1 - PD.z0, pavers, (PD.x0 + PD.x1) / 2, (PD.z0 + PD.z1) / 2, 0.0, 2.4);  // 단 위 광장
@@ -293,6 +296,15 @@ if (extGLB) {
   });
   scene.add(extGLB);
 }
+// 지금까지 만든 바깥 물체(지면·주변·외관)에 눈 쌓임 적용 — 실내는 이 뒤에 만들어져 제외됨
+scene.traverse((o) => {
+  if (!o.isMesh || o.isInstancedMesh && o.count > 500 && false) return;
+  for (const m of [].concat(o.material)) {
+    if (!m?.isMeshStandardMaterial || m.transparent) continue;
+    if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0 && m.emissiveIntensity > 0.05) continue;
+    addSnowCover(m, 1);
+  }
+});
 const procExt = new THREE.Group(); // 절차적 외관 (충돌 박스는 어느 쪽이든 등록됨)
 if (!extGLB) scene.add(procExt);
 boxParent = procExt;
@@ -903,7 +915,7 @@ function drawMinimap() {
 
 // ───────────────────────── loop ─────────────────────────
 // 데스크톱: 화면 공간 앰비언트 오클루전(GTAO)으로 모서리·접지 그림자 보강
-let composer = null;
+let composer = null, bloom = null;
 if (!TOUCH) {
   const pr = renderer.getPixelRatio();
   const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { samples: 4, type: THREE.HalfFloatType });
@@ -913,6 +925,8 @@ if (!TOUCH) {
   gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0 });
   gtao.blendIntensity = 0.85;
   composer.addPass(gtao);
+  bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 0.9); // 전구·간판 빛번짐
+  composer.addPass(bloom);
   composer.addPass(new OutputPass());
 }
 
@@ -922,19 +936,28 @@ addEventListener('resize', () => {
   composer?.setSize(innerWidth, innerHeight);
 });
 
+// 겨울 연출: 크리스마스 장식 + 내리는 눈 (건물 안에는 눈이 안 보이게)
+const xmas = buildChristmas(scene, { B, addCollider });
+const inBuilding = (x, y, z) => Math.abs(x) < W / 2 + B.overhang && Math.abs(z) < D / 2 + B.overhang && y < H1;
+const snow = createSnowfall(scene, { count: TOUCH ? 2500 : 6000, hide: inBuilding });
+
 const clock = new THREE.Clock();
 let frame = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   move(dt);
   surroundings?.update(dt);
+  xmas.update(clock.elapsedTime);
+  snow.points.visible = !inBuilding(camera.position.x, camera.position.y, camera.position.z);
+  if (snow.points.visible) snow.update(dt, camera.position);
   updateFocus();
   const zn = currentZone(camera.position.x, camera.position.z);
   if (zn !== lastZone) { zoneName.textContent = zn; lastZone = zn; }
   if (frame++ % 2 === 0) drawMinimap();
   const inside = Math.abs(camera.position.x) < W / 2 && Math.abs(camera.position.z) < D / 2;
   scene.environment = inside ? envRoom : envSky;
-  scene.environmentIntensity = inside ? 0.45 : 0.9;
+  scene.environmentIntensity = inside ? 0.45 : 0.5;
+  if (bloom) { bloom.strength = inside ? 0.08 : 0.55; bloom.threshold = inside ? 1.2 : 0.9; }
   if (composer) composer.render(); else renderer.render(scene, camera);
 });
 document.getElementById('loading').remove();
