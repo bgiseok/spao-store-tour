@@ -142,7 +142,7 @@ export function buildWorld(scene, { ZONES, PRODUCTS, logo, village, store, outfi
     if (!free(x, z, gap)) continue;
     placed.push([x, z, gap]);
     const far = Math.hypot(x, z - 10) > 55, k = rnd();
-    const kind = k < 0.16 ? 'RoundTree' : far ? (k < 0.6 ? 'PineLow' : 'PineB') : (k < 0.6 ? 'PineA' : 'PineB');
+    const kind = k < 0.16 ? 'RoundTree' : far ? (k < 0.6 ? 'PineLow' : 'PineBm') : (k < 0.6 ? 'PineAm' : 'PineBm');
     prop(kind, x, z, range(0, 6.28), s, scene, heightAt(x, z) - 0.05);
     if (vil) box2(x - 0.45 * s, x + 0.45 * s, z - 0.45 * s, z + 0.45 * s);
   }

@@ -92,7 +92,7 @@ export function buildTerrain(scene, snowTex) {
   // 정점 색: 눈(윗면) / 절벽 지층(가파른 면) / 길(발자국)
   const nrm = g.attributes.normal.array, col = new Float32Array(pos.length);
   const snow = new THREE.Color('#ffffff'), rockA = new THREE.Color('#9a7058'), rockB = new THREE.Color('#7a5646'), rockC = new THREE.Color('#b58a6c');
-  const path = new THREE.Color('#e3ddd6'), lip = new THREE.Color('#eef3fb'), tmp = new THREE.Color(), rock = new THREE.Color();
+  const lip = new THREE.Color('#eef3fb'), tmp = new THREE.Color(), rock = new THREE.Color();
   for (let k = 0; k < H.length; k++) {
     const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = nrm[k * 3 + 1];
     // 지층: 높이에 따라 줄무늬 + 약간의 얼룩
@@ -101,7 +101,6 @@ export function buildTerrain(scene, snowTex) {
     const steep = 1 - sstep(0.72, 0.9, ny);
     tmp.copy(snow);
     const pd = pathDist(x, z);
-    if (y < 0.05 && pd < 1.6) tmp.lerp(path, (1 - sstep(0.9, 1.6, pd)) * (0.75 + fbm(x * 0.8, z * 0.8) * 0.25));
     if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.4) tmp.lerp(lip, 0.6);
     tmp.lerp(rock, steep);
     col.set([tmp.r, tmp.g, tmp.b], k * 3);
@@ -133,5 +132,51 @@ export function buildTerrain(scene, snowTex) {
   pond.add(deep, ice, sheen);
   for (const m of [deep, ice, sheen]) m.receiveShadow = true;
   pond.userData.dynamic = true;
+  for (const p of PATHS) scene.add(pathRibbon(p));
   return { mesh, pond };
+}
+
+// ── 눈길: 폴리라인을 따라 놓은 띠 + 가장자리가 부드러운 다져진 눈 텍스처 (지형 격자보다 선명) ──
+let pathTex = null;
+function makePathTex() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 512;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 128, 0);
+  grd.addColorStop(0, 'rgba(214,204,192,0)'); grd.addColorStop(0.16, 'rgba(214,204,192,0.75)');
+  grd.addColorStop(0.5, 'rgba(206,196,184,0.9)'); grd.addColorStop(0.84, 'rgba(214,204,192,0.75)'); grd.addColorStop(1, 'rgba(214,204,192,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 512);
+  // 발자국 (좌우 번갈아)
+  for (let i = 0; i < 8; i++) {
+    const y = 32 + i * 64, x = i % 2 ? 78 : 50;
+    g.fillStyle = 'rgba(160,148,136,0.55)';
+    g.beginPath(); g.ellipse(x, y, 9, 16, (i % 2 ? 0.12 : -0.12), 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(x + (i % 2 ? 2 : -2), y - 22, 7, 7, 0, 0, Math.PI * 2); g.fill();
+  }
+  // 반짝이는 눈 알갱이
+  for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.4})`; g.fillRect(20 + Math.random() * 88, Math.random() * 512, 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function pathRibbon(pts, W = 2.4) {
+  pathTex ||= makePathTex();
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+  const len = curve.getLength(), n = Math.ceil(len / 0.6);
+  const sp = curve.getSpacedPoints(n);
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const a = sp[Math.max(0, i - 1)], b = sp[Math.min(n, i + 1)];
+    const tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1, nx = -tz / l, nz = tx / l;
+    const w = W * (0.85 + vnoise(i * 0.3, 7.7) * 0.3) / 2;        // 폭이 살짝 들쭉날쭉
+    const v = (i / n) * len / 4;                                   // 4m 마다 텍스처 반복 (발자국 8개)
+    pos.push(sp[i].x + nx * w, 0.018, sp[i].z + nz * w, sp[i].x - nx * w, 0.018, sp[i].z - nz * w);
+    uv.push(0, v, 1, v);
+    if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: pathTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide }));
+  m.receiveShadow = true; m.renderOrder = 1; m.userData.dynamic = true;
+  return m;
 }
