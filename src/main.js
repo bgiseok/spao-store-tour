@@ -3,6 +3,7 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -168,7 +169,7 @@ const M = {
   wood: new THREE.MeshStandardMaterial({ color: 0xb48c64, roughness: 0.55 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd9dbde, roughness: 0.15, metalness: 1 }),
   skin: new THREE.MeshStandardMaterial({ color: 0xf1efeb, roughness: 0.25 }),
-  lightStrip: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6ea, emissiveIntensity: 3 }),
+  lightStrip: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6ea, emissiveIntensity: 0.85 }),
   hit: new THREE.MeshBasicMaterial({ visible: false }),
 };
 const fabricCache = new Map();
@@ -296,6 +297,10 @@ if (extGLB) {
   });
   scene.add(extGLB);
 }
+// Blender 고디테일 마네킹 (씬라이트 후드 푸퍼 착장, Draco 압축). 실패하면 기존 단순 마네킹 사용
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+const mannequinGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/mannequin_puffer_hood.glb')
+  .then((g) => g.scene).catch((e) => { console.warn('마네킹 GLB 로드 실패 — 단순 마네킹 사용', e); return null; });
 // 지금까지 만든 바깥 물체(지면·주변·외관)에 눈 쌓임 적용 — 실내는 이 뒤에 만들어져 제외됨
 scene.traverse((o) => {
   if (!o.isMesh || o.isInstancedMesh && o.count > 500 && false) return;
@@ -497,6 +502,36 @@ function makeTable(pal, seed) {
   return g;
 }
 
+// 실사 마네킹: GLB 를 복제하고 겉감 색만 바꿈 (형상은 공유). 안감·지퍼는 겉감 톤에 맞춤
+const THIN_PUFFER = Object.values(PRODUCTS).flat().find((q) => q.id === '2607013428');
+const MANNEQUIN_COLORS = ['#cfceca', '#2a2b2e', '#e7a3bd', '#f2f1ec', '#8d6447', '#cfceca', '#b8bab9', '#2a2b2e'];
+let realCount = 0;
+const realMatCache = new Map();
+function realMats(hex) {
+  if (realMatCache.has(hex)) return realMatCache.get(hex);
+  const c = new THREE.Color(hex), out = {};
+  const dark = c.getHSL({}).l < 0.25;
+  const tone = (f) => (dark ? c.clone().offsetHSL(0, 0, 0.08 * f) : c.clone().multiplyScalar(f));
+  mannequinGLB.traverse((o) => {
+    if (!o.isMesh || out[o.material.name]) return;
+    const m = o.material.clone();
+    if (m.name === 'shell') m.color.copy(c);
+    else if (m.name === 'lining') m.color.copy(tone(0.78));
+    else if (m.name === 'tape' || m.name === 'coil' || m.name === 'stitch') m.color.copy(tone(0.84));
+    else if (m.name === 'slider') m.color.copy(tone(0.92));
+    else if (m.name === 'pants') { m.roughness = 0.95; if ('sheen' in m) m.sheen = 0; m.color.set('#34353a'); }
+    out[m.name] = m;
+  });
+  realMatCache.set(hex, out);
+  return out;
+}
+function makeRealMannequin(hex) {
+  const g = mannequinGLB.clone(true), mats = realMats(hex);
+  g.traverse((o) => { if (o.isMesh) { o.material = mats[o.material.name] ?? o.material; o.castShadow = true; o.receiveShadow = true; } });
+  const w = new THREE.Group(); w.add(g); w.userData.dynamic = true; // 병합 제외 (형상 공유 유지)
+  return w;
+}
+
 function makeMannequin(pal, seed) {
   const g = new THREE.Group();
   const top = fabric(pick(pal, seed)), bottom = fabric(pick(pal, seed + 3));
@@ -575,8 +610,12 @@ function buildZone(zone) {
   for (let i = 0; i < nM; i++) {
     const x = x0 + (i + 0.5) * (x1 - x0) / nM;
     if (inAisle(x, 0.5)) continue;
-    const p = next();
-    const g = makeMannequin(colorsOf(p, pal), 0);
+    let p = next(), g;
+    if (mannequinGLB) {
+      p = THIN_PUFFER ?? p;                                   // 입힌 옷 = 씬라이트 후드 재킷
+      g = makeRealMannequin(MANNEQUIN_COLORS[realCount++ % MANNEQUIN_COLORS.length]);
+      if (zone.id === 'kids') g.scale.setScalar(0.74);        // 키즈 구역은 아동 비율
+    } else g = makeMannequin(colorsOf(p, pal), 0);
     hitbox(g, 0.8, 1.9, 0.8, 0.95, p, zone);
     place(g, x, z1 - 1.6, Math.PI * (Math.random() * 0.2 - 0.1), 0.9, 0.9);
   }
@@ -982,7 +1021,7 @@ renderer.setAnimationLoop(() => {
   setLightMode(inside);
   scene.environment = inside ? envRoom : envSky;
   scene.environmentIntensity = inside ? 0.45 : 0.5;
-  if (bloom) { bloom.strength = inside ? 0.08 : 0.55; bloom.threshold = inside ? 1.2 : 0.9; }
+  if (bloom) { bloom.strength = inside ? 0.08 : 0.32; bloom.threshold = inside ? 1.2 : 1.0; }
   if (composer) composer.render(); else renderer.render(scene, camera);
 });
 document.getElementById('loading').remove();
