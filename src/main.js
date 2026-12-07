@@ -7,8 +7,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { BUILDING as B, START, ZONES } from './config.js';
+import { BUILDING as B, PODIUM as PD, START, ZONES } from './config.js';
 import { PRODUCTS } from './products.js';
+import { buildSurroundings } from './surroundings.js';
 
 // ───────────────────────── renderer / scene ─────────────────────────
 const canvas = document.getElementById('scene');
@@ -60,7 +61,7 @@ const sun = new THREE.DirectionalLight(0xfff4e6, 2.6);
 sun.position.copy(sunDir).multiplyScalar(80);
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(TOUCH ? 2048 : 4096);
-Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 240 });
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 scene.add(sun);
@@ -199,6 +200,7 @@ function productFrame(parent, p, w, x, y, z, ry = 0) {
 }
 
 // ───────────────────────── ground / exterior site ─────────────────────────
+let surroundings = null;
 function flat(w, d, mat, x, z, y = 0, uvUnit = 0) {
   const g = new THREE.PlaneGeometry(w, d);
   if (uvUnit) g.attributes.uv.array.forEach((v, i, a) => (a[i] = v * (i % 2 ? d : w) / uvUnit));
@@ -236,15 +238,19 @@ function flat(w, d, mat, x, z, y = 0, uvUnit = 0) {
   const paint = new THREE.MeshStandardMaterial({ color: 0xe9e6dc, roughness: 0.7 });
   const curb = new THREE.MeshStandardMaterial({ color: 0xa6a5a1, roughness: 0.85 });
 
-  flat(900, 900, grass, 0, 0, -0.01, 3);
-  flat(84, 50, pavers, 0, 2, 0.0, 2.4);          // 매장 광장
-  flat(140, 4, tiles, 0, 29, 0.0, 2);            // 앞 보도
-  flat(140, 10, asphalt, 0, 36, 0.0, 4);         // 도로
-  flat(140, 6, tiles, 0, 44, 0.0, 2);            // 건너편 보도
-  for (const z of [31, 41]) box(140, 0.14, 0.25, curb, { x: 0, y: 0.07, z, receive: true });
-  for (let x = -68; x < 70; x += 6) flat(3, 0.15, paint, x, 36, 0.004);   // 중앙 점선
-  for (const z of [31.6, 40.4]) flat(140, 0.12, paint, 0, z, 0.004);      // 가장자리선
-  for (let i = 0; i < 7; i++) flat(0.5, 3.4, paint, -3 + i * 1.0, 36, 0.005);  // 횡단보도 (광장 입구 앞)
+  const PH = PD.height, SZ1 = PD.z1 + PD.stair.run * PD.stair.steps;
+  flat(900, 900, grass, 0, 0, -PH - 0.01, 3);
+  flat(PD.x1 - PD.x0, PD.z1 - PD.z0, pavers, (PD.x0 + PD.x1) / 2, (PD.z0 + PD.z1) / 2, 0.0, 2.4);  // 단 위 광장
+  const ROAD = { s0: SZ1, s1: 34, r1: 44, f1: 50 };      // 보도 / 도로 / 건너편 보도 경계(z)
+  flat(200, ROAD.s1 - ROAD.s0, tiles, 0, (ROAD.s0 + ROAD.s1) / 2, -PH, 2);
+  flat(200, ROAD.r1 - ROAD.s1, asphalt, 0, (ROAD.s1 + ROAD.r1) / 2, -PH, 4);
+  flat(200, ROAD.f1 - ROAD.r1, tiles, 0, (ROAD.r1 + ROAD.f1) / 2, -PH, 2);
+  for (const z of [ROAD.s1, ROAD.r1]) box(200, 0.14, 0.25, curb, { x: 0, y: -PH + 0.07, z, receive: true });
+  const rc = (ROAD.s1 + ROAD.r1) / 2;
+  for (let x = -98; x < 100; x += 6) flat(3, 0.15, paint, x, rc, -PH + 0.004);
+  for (const z of [ROAD.s1 + 0.6, ROAD.r1 - 0.6]) flat(200, 0.12, paint, 0, z, -PH + 0.004);
+  for (let i = 0; i < 7; i++) flat(0.5, 3.4, paint, -3 + i * 1.0, rc, -PH + 0.005);  // 횡단보도 (계단 앞)
+  surroundings = buildSurroundings(scene, { PH, road: ROAD });
 
   // 먼 산 (안개로 흐려짐)
   const hg = new THREE.CylinderGeometry(330, 330, 1, 160, 1, true);
@@ -254,7 +260,7 @@ function flat(w, d, mat, x, z, y = 0, uvUnit = 0) {
       const a = Math.atan2(pos.getZ(i), pos.getX(i));
       const hgt = 18 + 26 * (0.5 + 0.5 * Math.sin(a * 3.1 + 1)) * (0.6 + 0.4 * Math.sin(a * 7.3)) + 8 * Math.sin(a * 17.9);
       pos.setY(i, Math.max(6, hgt));
-    } else pos.setY(i, -2);
+    } else pos.setY(i, -PH - 2);
   }
   hg.computeVertexNormals();
   scene.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ color: 0x5f7356, roughness: 1, side: THREE.BackSide })));
@@ -666,8 +672,17 @@ controls.addEventListener('lock', () => { overlay.style.display = 'none'; });
 controls.addEventListener('unlock', showPause);
 if (TOUCH) document.body.classList.add('touch');
 
+// 걷는 바닥 높이: 단 위 0, 계단은 한 단씩, 그 밖은 -PH
+function groundY(x, z) {
+  const st = PD.stair, sz1 = PD.z1 + st.run * st.steps;
+  if (x > st.x0 && x < st.x1 && z >= PD.z1 && z < sz1) return -st.rise * (Math.floor((z - PD.z1) / st.run) + 1);
+  if (x >= PD.x0 && x <= PD.x1 && z >= PD.z0 && z <= PD.z1) return 0;
+  return -PD.height;
+}
+let footY = 0;
 function teleport(x, z, yaw = 0) {
-  camera.position.set(x, EYE, z);
+  footY = groundY(x, z);
+  camera.position.set(x, footY + EYE, z);
   camera.rotation.set(0, yaw, 0);
   vel.set(0, 0, 0);
 }
@@ -788,7 +803,8 @@ function move(dt) {
   p.z += dz; if (blocked(p.x, p.z)) { p.z -= dz; vel.z = 0; }
   const sp = Math.hypot(vel.x, vel.z);
   bob += sp * dt * 2.2;
-  p.y = EYE + Math.sin(bob * Math.PI) * 0.025 * Math.min(1, sp / 3);
+  footY += (groundY(p.x, p.z) - footY) * (1 - Math.exp(-14 * dt)); // 계단을 부드럽게 오르내림
+  p.y = footY + EYE + Math.sin(bob * Math.PI) * 0.025 * Math.min(1, sp / 3);
 }
 
 // ───────────────────────── interaction / HUD ─────────────────────────
@@ -911,6 +927,7 @@ let frame = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   move(dt);
+  surroundings?.update(dt);
   updateFocus();
   const zn = currentZone(camera.position.x, camera.position.z);
   if (zn !== lastZone) { zoneName.textContent = zn; lastZone = zn; }

@@ -352,20 +352,87 @@ for k, x in enumerate((26.0, 31.0)):
 add_box("pipe", BX1 - BX0 + 0.2, 0.2, 0.2, (BX0 + BX1) / 2, BH - 0.1, BZ1 + 0.08)
 col(BX0, BX1, BZ0, BZ1 + 0.2)
 
-# 5-8. 광장: 펜스, 볼라드, 플랜터, 벤치, 가로등, 나무, 자전거 거치대
-FZ = 27.0
-for (x0, x1) in ((-34.0, -4.0), (4.0, 34.0)):
-    n = int((x1 - x0) / 1.6)
+# 5-8. 단(포디움) + 옹벽 + 계단 + 난간  — src/config.js 의 PODIUM 과 같은 값
+PH = 1.5
+PX0, PX1, PZ0, PZ1 = -40.0, 40.0, -20.0, 27.0
+SX0, SX1, RUN, RISE, STEPS = -4.0, 4.0, 0.3, 0.15, 9
+WT = 0.35  # 옹벽 두께
+
+
+def add_tube(key, a, b, r, seg=10):
+    """three 좌표 a→b 를 잇는 원기둥"""
+    bm = BM[key]
+    a, b = Vector(a), Vector(b)
+    ax = (b - a).normalized()
+    t1 = ax.cross(Vector((0, 1, 0)) if abs(ax.y) < 0.9 else Vector((1, 0, 0))).normalized()
+    t2 = ax.cross(t1).normalized()
+    r0, r1 = [], []
+    for i in range(seg):
+        ang = 2 * math.pi * i / seg
+        o = t1 * (r * math.cos(ang)) + t2 * (r * math.sin(ang))
+        r0.append(bm.verts.new(P(*(a + o))))
+        r1.append(bm.verts.new(P(*(b + o))))
+    for i in range(seg):
+        j = (i + 1) % seg
+        bm.faces.new([r0[i], r0[j], r1[j], r1[i]])
+    bm.faces.new(list(reversed(r0)))
+    bm.faces.new(r1)
+
+
+def wall_seg(x0, x1, z0, z1):
+    """옹벽 한 구간 (아래 -PH ~ 위 0) + 상부 캡 + 거푸집 줄눈"""
+    cx, cz, w, d = (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0
+    add_box("concrete", w, PH, d, cx, -PH / 2, cz)
+    add_box("plinth", w + 0.06, 0.08, d + 0.06, cx, 0.04, cz)
+    for y in (-1.0, -0.5):
+        add_box("seam", w + 0.01, 0.012, d + 0.01, cx, y, cz)
+    col(x0, x1, z0, z1)
+
+
+def balustrade(x0, z0, x1, z1):
+    """옹벽 위 유리 난간: 기둥 + 유리 + 상부 핸드레일"""
+    L = math.hypot(x1 - x0, z1 - z0)
+    n = max(1, round(L / 1.6))
     for i in range(n + 1):
-        add_box("steel", 0.05, 1.1, 0.05, x0 + (x1 - x0) * i / n, 0.55, FZ)
-    add_cyl("steel", 0.025, x1 - x0, (x0 + x1) / 2, 1.08, FZ, axis="x", seg=8)
-    add_cyl("steel", 0.02, x1 - x0, (x0 + x1) / 2, 0.55, FZ, axis="x", seg=8)
-    add_box("concrete", x1 - x0, 0.12, 0.3, (x0 + x1) / 2, 0.06, FZ)
-    col(x0, x1, FZ - 0.15, FZ + 0.15)
-for x in (-3.0, -1.5, 0.0, 1.5, 3.0):
-    add_cyl("steel", 0.09, 0.85, x, 0.425, FZ, seg=14)
-    add_cyl("lamp", 0.092, 0.04, x, 0.78, FZ, seg=14)
-    col(x - 0.12, x + 0.12, FZ - 0.12, FZ + 0.12)
+        f = i / n
+        add_box("steel", 0.05, 1.05, 0.05, x0 + (x1 - x0) * f, 0.6, z0 + (z1 - z0) * f)
+    if abs(z1 - z0) < 1e-6:
+        add_box("glass", L - 0.1, 0.9, 0.02, (x0 + x1) / 2, 0.58, z0)
+    else:
+        add_box("glass", 0.02, 0.9, L - 0.1, x0, 0.58, (z0 + z1) / 2)
+    add_tube("steel", (x0, 1.12, z0), (x1, 1.12, z1), 0.03)
+
+
+# 옹벽 (정면은 계단 자리 비움)
+fz = PZ1 + WT / 2
+wall_seg(PX0 - WT, SX0 - WT, PZ1, PZ1 + WT)
+wall_seg(SX1 + WT, PX1 + WT, PZ1, PZ1 + WT)
+wall_seg(PX0 - WT, PX0, PZ0, PZ1)
+wall_seg(PX1, PX1 + WT, PZ0, PZ1)
+wall_seg(PX0 - WT, PX1 + WT, PZ0 - WT, PZ0)
+balustrade(PX0 - WT / 2, fz, SX0 - WT, fz)
+balustrade(SX1 + WT, fz, PX1 + WT / 2, fz)
+balustrade(PX0 - WT / 2, PZ0, PX0 - WT / 2, fz)
+balustrade(PX1 + WT / 2, PZ0, PX1 + WT / 2, fz)
+
+# 계단 (z: PZ1 → PZ1+RUN*STEPS, 높이 0 → -PH)
+for k in range(1, STEPS + 1):
+    top = -RISE * k
+    z0 = PZ1 + RUN * (k - 1)
+    add_box("concrete", SX1 - SX0, top + PH, RUN, (SX0 + SX1) / 2, (top - PH) / 2, z0 + RUN / 2)
+    add_box("grille", SX1 - SX0, 0.012, 0.05, (SX0 + SX1) / 2, top + 0.006, z0 + 0.03)  # 미끄럼방지 논슬립
+SZ1 = PZ1 + RUN * STEPS
+# 계단 옆벽(cheek wall)
+wall_seg(SX0 - WT, SX0, PZ1, SZ1)
+wall_seg(SX1, SX1 + WT, PZ1, SZ1)
+# 계단 핸드레일 (양옆 + 가운데)
+for x in (SX0 + 0.1, 0.0, SX1 - 0.1):
+    y_top, y_bot = 0.9, -PH + 0.9
+    add_tube("steel", (x, y_top, PZ1 - 0.4), (x, y_top, PZ1), 0.025)
+    add_tube("steel", (x, y_top, PZ1), (x, y_bot + RISE, SZ1 - RUN), 0.025)
+    add_tube("steel", (x, y_bot + RISE, SZ1 - RUN), (x, y_bot, SZ1 + 0.3), 0.025)
+    for (zz, yy) in ((PZ1 - 0.4, 0.0), (PZ1 + RUN * 4, -RISE * 5), (SZ1 + 0.3, -PH)):
+        add_tube("steel", (x, yy, zz), (x, yy + 0.9, zz), 0.022)
 
 for x in (-16.0, -9.0, 9.0, 16.0):
     add_box("concrete", 3.6, 0.6, 1.2, x, 0.3, 22.0)
@@ -389,21 +456,23 @@ for x in (-6.5, 6.5):
     col(x - 0.2, x + 0.2, 25.2, 25.6)
 
 
-def tree(x, z, h=4.2, r=1.4):
-    add_cyl("bark", 0.13, h * 0.55, x, h * 0.275, z, seg=8)
-    add_cyl("bark", 0.05, 1.2, x + 0.3, h * 0.5, z, axis="x", seg=6)
+def tree(x, z, h=4.2, r=1.4, y0=0.0):
+    add_cyl("bark", 0.13, h * 0.55, x, y0 + h * 0.275, z, seg=8)
+    add_cyl("bark", 0.05, 1.2, x + 0.3, y0 + h * 0.5, z, axis="x", seg=6)
     for k in range(7):
         a = k / 7 * math.tau
         rr = r * random.uniform(0.55, 0.8)
         blob("leaf" if k % 3 else "leaf2", rr,
-             x + math.cos(a) * r * 0.45, h * random.uniform(0.62, 0.85), z + math.sin(a) * r * 0.45, sub=2)
-    blob("leaf", r * 0.75, x, h * 0.92, z, sub=2)
-    add_box("concrete", 1.2, 0.08, 1.2, x, 0.04, z)
+             x + math.cos(a) * r * 0.45, y0 + h * random.uniform(0.62, 0.85), z + math.sin(a) * r * 0.45, sub=2)
+    blob("leaf", r * 0.75, x, y0 + h * 0.92, z, sub=2)
+    add_box("concrete", 1.2, 0.08, 1.2, x, y0 + 0.04, z)
     col(x - 0.3, x + 0.3, z - 0.3, z + 0.3)
 
 
-for (x, z) in ((-27, 19), (-31, 24), (27, 19), (31, 24), (-24, 29.3), (-14, 29.3), (14, 29.3), (24, 29.3)):
+for (x, z) in ((-27, 19), (-31, 24), (27, 19), (31, 24)):
     tree(x, z, h=random.uniform(4.0, 5.2), r=random.uniform(1.2, 1.6))
+for x in (-34, -24, -14, 14, 24, 34):   # 단 아래 보도 가로수
+    tree(x, 32.2, h=random.uniform(5.0, 6.2), r=random.uniform(1.4, 1.8), y0=-PH)
 
 for i in range(5):
     x = -21.5 + i * 0.8

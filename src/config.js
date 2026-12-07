@@ -17,8 +17,16 @@ export const BUILDING = {
   door: { x0: -3, x1: 3, height: 3.2 }, // 입구 (뚫린 구간)
 };
 
-// 시작 위치: 매장 정면 광장. yaw 0 = 매장을 바라봄(-z)
-export const START = { x: 6, z: 45, yaw: 0.12 };
+// 매장이 올라앉은 단(포디움). 광장 = 높이 0, 바깥 도로·보도 = -height.
+// blender/build_exterior.py 의 PH / PX0.. / SX0.. 와 같은 값이어야 함
+export const PODIUM = {
+  height: 1.5,
+  x0: -40, x1: 40, z0: -20, z1: 27,
+  stair: { x0: -4, x1: 4, run: 0.3, rise: 0.15, steps: 9 }, // 정면 계단 (z1 에서 +z 방향으로 내려감)
+};
+
+// 시작 위치: 길 건너편 보도. yaw 0 = 매장을 바라봄(-z)
+export const START = { x: 6, z: 48, yaw: 0.12 };
 
 // 1층 구역. x0~x1, z0~z1 은 구역 경계 (HUD·미니맵·배치에 사용)
 export const ZONES = [
