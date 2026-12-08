@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -32,7 +33,10 @@ camera.rotation.order = 'YXZ';
 const EYE = 1.65;
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-const envRoom = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // 실내용 반사
+// 실내용 반사: 실제 매장 HDRI(Poly Haven, CC0). 못 받으면 RoomEnvironment로 대체
+const envRoom = await new RGBELoader().loadAsync('assets/textures/phone_shop_512.hdr')
+  .then((h) => { h.mapping = THREE.EquirectangularReflectionMapping; const e = pmrem.fromEquirectangular(h).texture; h.dispose(); return e; })
+  .catch(() => pmrem.fromScene(new RoomEnvironment(), 0.04).texture);
 scene.environment = envRoom;
 scene.environmentIntensity = 0.45;
 scene.fog = new THREE.Fog(0x55627d, 45, 380); // 눈 내리는 저녁 공기
@@ -130,6 +134,16 @@ function textTex(text, { w = 1024, h = 256, font = '800 170px Helvetica Neue, Ar
   }, { repeat: false });
 }
 
+// ───────────────────────── PBR 텍스처 (Poly Haven, CC0) ─────────────────────────
+const pbrLoader = new THREE.TextureLoader();
+const ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+function pbr(name, { srgb = false, rep = [1, 1] } = {}) {
+  const t = pbrLoader.load(`assets/textures/${name}.webp`);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = ANISO;
+  return t;
+}
+
 // ───────────────────────── materials ─────────────────────────
 const T = {
   concrete: canvasTex(512, 512, (x, w, h) => {
@@ -165,8 +179,14 @@ const M = {
   dark: new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.55, metalness: 0.4 }),
   white: new THREE.MeshStandardMaterial({ color: 0xf3f2ef, roughness: 0.6 }),
   ceiling: new THREE.MeshStandardMaterial({ color: 0x2c2d30, roughness: 0.9 }),
-  floor: new THREE.MeshStandardMaterial({ map: T.floor, roughness: 0.28, metalness: 0.05 }),
-  wood: new THREE.MeshStandardMaterial({ color: 0xb48c64, roughness: 0.55 }),
+  // 폴리싱 콘크리트 바닥: UV 1 = 6 m → 2 m 타일
+  floor: new THREE.MeshStandardMaterial({ map: pbr('floor_c', { srgb: true, rep: [3, 3] }), normalMap: pbr('floor_n', { rep: [3, 3] }), normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: pbr('floor_r', { rep: [3, 3] }), roughness: 0.42, metalness: 0.0 }),
+  // 실내 벽: 은은한 플라스터 질감 (box uv: 3 → 3 m 타일)
+  wall: new THREE.MeshStandardMaterial({ map: pbr('plaster_c', { srgb: true }), normalMap: pbr('plaster_n'), normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.82 }),
+  // 화이트 오크 무늬목 (box uv: 1.2 → 1.2 m 타일)
+  wood: new THREE.MeshStandardMaterial({ map: pbr('oak_c', { srgb: true }), normalMap: pbr('oak_n'), normalScale: new THREE.Vector2(0.4, 0.4),
+    roughnessMap: pbr('oak_r'), roughness: 0.9, color: 0xf2e6d8 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd9dbde, roughness: 0.15, metalness: 1 }),
   skin: new THREE.MeshStandardMaterial({ color: 0xf1efeb, roughness: 0.25 }),
   lightStrip: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6ea, emissiveIntensity: 0.85 }),
@@ -322,9 +342,9 @@ box(t, H0, D, M.panel, { x: xL + t / 2, y: H0 / 2, collide: true, cast: true, re
 box(t, H0, D, M.panel, { x: xR - t / 2, y: H0 / 2, collide: true, cast: true, receive: true, uv: 4 });
 box(W, H0, t, M.panel, { z: zB + t / 2, y: H0 / 2, collide: true, cast: true, receive: true, uv: 4 });
 boxParent = scene;
-box(0.04, B.ceiling, D - 2 * t, M.white, { x: xL + t + 0.02, y: B.ceiling / 2 });
-box(0.04, B.ceiling, D - 2 * t, M.white, { x: xR - t - 0.02, y: B.ceiling / 2 });
-box(W - 2 * t, B.ceiling, 0.04, M.white, { z: zB + t + 0.02, y: B.ceiling / 2 });
+box(0.04, B.ceiling, D - 2 * t, M.wall, { x: xL + t + 0.02, y: B.ceiling / 2, uv: 3 });
+box(0.04, B.ceiling, D - 2 * t, M.wall, { x: xR - t - 0.02, y: B.ceiling / 2, uv: 3 });
+box(W - 2 * t, B.ceiling, 0.04, M.wall, { z: zB + t + 0.02, y: B.ceiling / 2, uv: 3 });
 boxParent = procExt;
 
 // 정면: 양끝 솔리드 + 유리 쇼윈도 + 입구
@@ -498,13 +518,26 @@ function buildGarmentInstances() {
   if (!garmentGLB || !GARMENT_SLOTS.length) return;
   scene.updateMatrixWorld(true);
   const geo = {}; garmentGLB.traverse((o) => { if (o.isMesh) geo[o.name] = o.geometry; });
-  const clothMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, roughnessMap: T.fabric, bumpMap: T.fabric, bumpScale: 0.5 });
+  // 옷 종류별 원단 (Poly Haven CC0 원단 스캔 → 흰색 디테일맵 × 인스턴스 색)
+  const FAB = { Tee: 'jersey', FoldTop: 'jersey', Sweat: 'melange', Hoodie: 'melange', Knit: 'knit', Shirt: 'poplin', Puffer: 'satin', Pants: 'denim', FoldPants: 'denim', Dress: 'georgette' };
+  const FAB_OPT = { satin: { roughness: 0.6, ns: 0.6 }, denim: { roughness: 1, ns: 1 }, knit: { roughness: 1, ns: 1.2 } };
+  const fabMats = {};
+  const fabMat = (type) => {
+    const f = FAB[type] || 'jersey';
+    if (!fabMats[f]) {
+      const o = FAB_OPT[f] || { roughness: 1, ns: 0.8 };
+      const r = f === 'knit' || f === 'denim' ? 2 : 2.5; // 옷 UV 1 ≈ 0.3 m → 원단 한 장 ≈ 12~15 cm
+      fabMats[f] = new THREE.MeshStandardMaterial({ color: 0xffffff, map: pbr(`fab_${f}_c`, { srgb: true, rep: [r, r] }), normalMap: pbr(`fab_${f}_n`, { rep: [r, r] }),
+        normalScale: new THREE.Vector2(o.ns, o.ns), roughnessMap: pbr(`fab_${f}_r`, { rep: [r, r] }), roughness: o.roughness, sheen: 0 });
+    }
+    return fabMats[f];
+  };
   const hangerMat = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.45, metalness: 0.2 });
   const byType = new Map();
   for (const s of GARMENT_SLOTS) { if (!byType.has(s.type)) byType.set(s.type, []); byType.get(s.type).push(s); }
   const col = new THREE.Color();
   for (const [type, list] of byType) {
-    for (const [part, mat] of [['cloth', clothMat], ['hanger', hangerMat]]) {
+    for (const [part, mat] of [['cloth', fabMat(type)], ['hanger', hangerMat]]) {
       const g = geo[`G_${type}_${part}`]; if (!g) continue;
       const im = new THREE.InstancedMesh(g, mat, list.length);
       list.forEach((s, i) => { im.setMatrixAt(i, s.o.matrixWorld); if (part === 'cloth') im.setColorAt(i, fabricTone(col.set(s.color))); });
@@ -536,7 +569,7 @@ function makeRack(pal, seed, p) {
 
 function makeTable(pal, seed, p) {
   const g = new THREE.Group();
-  box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true });
+  box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true, uv: 1.2 });
   box(1.7, 0.7, 0.9, M.white, { y: 0.4, parent: g });
   for (let sx = 0; sx < 3; sx++) for (let sz = 0; sz < 2; sz++) {
     const col = pick(pal, sx + sz * 3 + seed), n = 4 + ((sx + sz + seed) % 4);
@@ -599,7 +632,7 @@ function makeWallBay(pal, seed, p) {
   box(2, 2.7, 0.04, M.white, { y: 1.35, z: -0.23, parent: g });
   box(2, 0.12, 0.5, M.white, { y: 0.06, parent: g });
   for (const y of [1.95, 2.4]) {
-    box(1.96, 0.03, 0.42, M.wood, { y, z: -0.02, parent: g });
+    box(1.96, 0.03, 0.42, M.wood, { y, z: -0.02, parent: g, uv: 1.2 });
     for (let s = 0; s < 4; s++) {
       const n = 3 + ((s + seed + y * 10) % 3);
       for (let k = 0; k < n; k++) {
@@ -735,7 +768,7 @@ ZONES.forEach((zn) => { garmentScale = zn.id === 'kids' ? 0.74 : 1; buildZone(zn
   }
   // 계산대
   box(4.4, 1.0, 0.8, M.white, { x: 0, y: 0.5, z: -10.9, collide: true, cast: true });
-  box(4.5, 0.05, 0.9, M.wood, { x: 0, y: 1.02, z: -10.9 });
+  box(4.5, 0.05, 0.9, M.wood, { x: 0, y: 1.02, z: -10.9, uv: 1.2 });
   box(0.3, 0.25, 0.22, M.dark, { x: -1.2, y: 1.17, z: -10.9 });
   signBoard('CASHIER', 0, 3.4, -10.9, 2.4);
   // 피팅룸
