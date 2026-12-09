@@ -245,34 +245,64 @@ c = fuse([slab(DR, 0.024, 0.02)], target=1500, drape=0.007, seed=7.9)
 finish('Dress', c, hanger(0.17))
 
 # ═══════════════ 개어 놓은 옷 ═══════════════
-def folded(name, w, d, h, collar=True, band=False):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, h / 2)); o = bpy.context.object
-    o.scale = (w, d, h); sel(o); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    md = o.modifiers.new('b', 'BEVEL'); md.width = h * 0.45; md.segments = 4; apply_mods(o)
-    md = o.modifiers.new('s', 'SUBSURF'); md.levels = 2; apply_mods(o)
+def folded(name, w, d, h, kind='top'):
+    """매장식으로 갠 옷 한 장. 잘게 나눈 상자를 '둥근 판' 표면으로 투영한 뒤 천 디테일을 얹음.
+       앞(-Y)은 접힌 천이 둥글게 말린 가장자리, 양옆은 덜 둥글고 가운데 높이에 접힘 홈,
+       윗면은 살짝 볼록 + 뒤쪽에 목둘레 시보리(상의) 또는 허리밴드·벨트 고리(바지).
+       높이는 쌓는 간격보다 10% 크게 해서 위아래 옷이 살짝 눌려 맞닿게 함 (틈 없음)."""
+    H = h * 1.1
+    bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.object
+    md = o.modifiers.new('s', 'SUBSURF'); md.subdivision_type = 'SIMPLE'; md.levels = 5; apply_mods(o)
+    def wob(a, b, c): return noise.noise(Vector((a, b, c)))
     for v in o.data.vertices:
-        p = v.co
-        top = p.z > h * 0.7
-        dz = 0
-        if top:
-            dz += 0.003 * noise.noise(Vector((p.x * 18, p.y * 18, 1.3)))
-            if collar:  # 뒤쪽 가운데 둥근 목둘레 + 양옆 소매 접힌 선
-                r = math.hypot(p.x / 0.07, (p.y - d * 0.36) / 0.045)
-                dz -= 0.004 * math.exp(-((r - 1) / 0.18) ** 2)
-                dz -= 0.0025 * sum(math.exp(-((p.x - sx * w * 0.27) / 0.006) ** 2) for sx in (-1, 1))
-            if band:
-                dz -= 0.003 * math.exp(-((p.y - d * 0.33) / 0.006) ** 2)
-        if p.z > h * 0.15 and p.z < h * 0.85 and abs(p.x) > w * 0.45:  # 옆면 접힘 층
-            dz += 0
-            v.co.x += 0.0015 * math.sin(p.z / h * math.pi * 3) * (1 if p.x > 0 else -1)
-        v.co.z += dz
+        u = Vector((v.co.x * 2, v.co.y * 2, v.co.z * 2))          # -1..1 정육면체
+        # 가장자리 둥글기 반경: 앞은 H/2 (완전한 말림), 뒤는 조금 작게, 양옆은 납작
+        ry = H * (0.5 if u.y < 0 else 0.42); rx = H * 0.34; rz = H * 0.5
+        hx, hy, hz = w / 2 - rx, d / 2 - ry, H / 2 - rz
+        p = Vector((u.x * w / 2, u.y * d / 2, u.z * H / 2))
+        c = Vector((max(-hx, min(hx, p.x)), max(-hy, min(hy, p.y)), max(-hz, min(hz, p.z))))
+        e = p - c; e = Vector((e.x / rx, e.y / ry, e.z / rz))
+        if e.length < 1e-6: e = Vector((0, 0, 1 if u.z > 0 else -1))
+        e.normalize()
+        q = c + Vector((e.x * rx, e.y * ry, e.z * rz))
+        x, y, z = q.x, q.y, q.z + H / 2
+        tz = max(0.0, (z - H * 0.75) / (H * 0.25))               # 윗면 가중치
+        # 윗면 볼록 + 천 굴곡
+        z += 0.0035 * (1 - min(1, (2 * x / w) ** 4)) * (1 - min(1, (2 * y / d) ** 4)) * tz
+        z += 0.0018 * wob(x * 12, y * 12, 0.4) * tz
+        # 바닥은 평평하게 (아래 옷 위에 얹힘)
+        if z < H * 0.12: z = H * 0.12 * (z / (H * 0.12)) ** 0.5 if z > 0 else 0.0
+        # 가장자리 울퉁불퉁 (천이라 반듯하지 않음)
+        edge = 1 - tz
+        x += 0.0022 * wob(y * 9, z * 9, 1.7) * edge * (abs(x) > w * 0.38)
+        y += 0.0022 * wob(x * 9, z * 9, 3.1) * edge * (abs(y) > d * 0.38)
+        # 양옆·뒤 접힘 홈 (가운데 높이에 천이 겹친 선)
+        g = math.exp(-((z - H * 0.5) / (H * 0.07)) ** 2) * 0.0022
+        if abs(x) > w / 2 - rx * 0.9: x -= g * (1 if x > 0 else -1)
+        if y > d / 2 - ry * 0.9: y -= g
+        if kind == 'top':
+            ex, ey = x / 0.075, (y - d * 0.5) / 0.062
+            r = math.hypot(ex, ey)
+            if y < d * 0.5:
+                z += 0.0045 * math.exp(-((r - 1) / 0.14) ** 2) * tz      # 목둘레 시보리 띠
+                z -= 0.006 * max(0.0, 1 - r) ** 0.6 * tz                  # 목 안쪽(뒤판)
+            for sx in (-1, 1):                                            # 소매 접어 넣은 선
+                z -= 0.0022 * math.exp(-((x - sx * (w / 2 - 0.05)) / 0.006) ** 2) * tz
+        else:
+            yb = d * 0.5 - 0.028
+            z += 0.0035 * math.exp(-((y - yb) / 0.016) ** 4) * tz        # 허리밴드
+            for bx in (-0.11, -0.055, 0.055, 0.11):                       # 벨트 고리
+                z += 0.0028 * math.exp(-((x - bx) / 0.005) ** 2) * math.exp(-((y - yb) / 0.018) ** 2) * tz
+            z -= 0.0025 * math.exp(-((y + 0.01) / 0.005) ** 2) * tz       # 반으로 접은 선
+            z -= 0.0016 * math.exp(-((x - 0.03) / 0.003) ** 2) * (y > -0.005) * (y < yb - 0.02) * tz  # 앞여밈 스티치
+        v.co = (x, y, z)
     n = len(o.data.polygons)
-    md = o.modifiers.new('d', 'DECIMATE'); md.ratio = min(1, 420 / n); apply_mods(o)
+    md = o.modifiers.new('d', 'DECIMATE'); md.ratio = min(1, 650 / n); apply_mods(o)
     sel(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.cube_project(cube_size=0.25); bpy.ops.object.mode_set(mode='OBJECT')
     finish(name, smooth(setmat(o, CLOTH)))
-folded('FoldTop', 0.32, 0.27, 0.042)
-folded('FoldPants', 0.3, 0.22, 0.048, collar=False, band=True)
+folded('FoldTop', 0.32, 0.29, 0.042, 'top')
+folded('FoldPants', 0.3, 0.23, 0.048, 'pants')
 
 # ═══════════════ 내보내기 ═══════════════
 for o in list(scn.objects):

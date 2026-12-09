@@ -318,14 +318,15 @@ if (extGLB) {
   scene.add(extGLB);
 }
 // Blender 고디테일 마네킹 (씬라이트 후드 푸퍼 착장, Draco 압축). 실패하면 기존 단순 마네킹 사용
+const ASSET_V = '20261210'; // 모델을 바꾸면 올려서 브라우저 캐시 무효화
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
-const mannequinGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/mannequin_puffer_hood.glb')
+const mannequinGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync(`assets/models/mannequin_puffer_hood.glb?v=${ASSET_V}`)
   .then((g) => g.scene).catch((e) => { console.warn('마네킹 GLB 로드 실패 — 단순 마네킹 사용', e); return null; });
 // Blender 진열용 옷 (행거 옷 8종 + 개어 놓은 옷 2종). 인스턴싱으로 종류별 한 번에 그림
-const garmentGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/garments.glb')
+const garmentGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync(`assets/models/garments.glb?v=${ASSET_V}`)
   .then((g) => g.scene).catch((e) => { console.warn('garments.glb 로드 실패 — 상자 옷 사용', e); return null; });
 // Blender 실사 집기 (행거 랙 / 진열 테이블 / 벽면 집기). 실패하면 예전 상자 집기
-const fixturesGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/fixtures.glb')
+const fixturesGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync(`assets/models/fixtures.glb?v=${ASSET_V}`)
   .then((g) => g.scene).catch((e) => { console.warn('fixtures.glb 로드 실패 — 상자 집기 사용', e); return null; });
 M.steel = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.42, metalness: 0.55 });
 M.led = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0dc, emissiveIntensity: 1.6 });
@@ -638,7 +639,7 @@ function makeTable(pal, seed, p) {
     // 하단 선반: 개어 놓은 옷 3더미
     for (let sx = 0; sx < 3; sx++) {
       const col = pick(pal, sx + seed + 2), ft = foldType(p), hh = ft === 'FoldPants' ? 0.048 : 0.042;
-      for (let k = 0; k < 3; k++) slot(g, ft, col, -0.52 + sx * 0.52, 0.175 + k * hh, 0, (Math.random() - 0.5) * 0.06 + (k % 2) * Math.PI);
+      for (let k = 0; k < 3; k++) slot(g, ft, col, -0.52 + sx * 0.52, 0.175 + k * hh, 0, (Math.random() - 0.5) * 0.05);
     }
   } else {
     box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true, uv: 1.2 });
@@ -649,7 +650,7 @@ function makeTable(pal, seed, p) {
     for (let k = 0; k < n; k++) {
       const ft = foldType(p), hh = ft === 'FoldPants' ? 0.048 : 0.042;
       const x = -0.56 + sx * 0.56 + (Math.random() - .5) * 0.02, z = -0.22 + sz * 0.44;
-      if (slot(g, ft, col, x, 0.805 + k * hh, z, (Math.random() - 0.5) * 0.06 + (k % 2) * Math.PI)) continue;
+      if (slot(g, ft, col, x, 0.805 + k * hh, z, (Math.random() - 0.5) * 0.05)) continue;
       const m = box(0.34, 0.045, 0.3, fabric(col), { x, y: 0.83 + k * 0.047, z, parent: g });
       m.castShadow = true;
     }
@@ -718,7 +719,7 @@ function makeWallBay(pal, seed, p) {
       const n = 3 + ((s + seed + y * 10) % 3);
       for (let k = 0; k < n; k++) {
         const c = pick(pal, s + seed + (y > 2 ? 2 : 0));
-        if (slot(g, 'FoldTop', c, -0.7 + s * 0.47, y + 0.015 + k * 0.042, -0.02, (k % 2) * Math.PI)) continue;
+        if (slot(g, 'FoldTop', c, -0.7 + s * 0.47, y + 0.015 + k * 0.042, -0.02, (Math.random() - 0.5) * 0.05)) continue;
         box(0.32, 0.045, 0.28, fabric(c), { x: -0.7 + s * 0.47, y: y + 0.04 + k * 0.047, z: -0.02, parent: g });
       }
     }
