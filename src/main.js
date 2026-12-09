@@ -183,7 +183,7 @@ const M = {
   floor: new THREE.MeshStandardMaterial({ map: pbr('floor_c', { srgb: true, rep: [3, 3] }), normalMap: pbr('floor_n', { rep: [3, 3] }), normalScale: new THREE.Vector2(0.35, 0.35),
     roughnessMap: pbr('floor_r', { rep: [3, 3] }), roughness: 0.42, metalness: 0.0 }),
   // 실내 벽: 은은한 플라스터 질감 (box uv: 3 → 3 m 타일)
-  wall: new THREE.MeshStandardMaterial({ map: pbr('plaster_c', { srgb: true }), normalMap: pbr('plaster_n'), normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.82 }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xe2dfda, map: pbr('plaster_c', { srgb: true }), normalMap: pbr('plaster_n'), normalScale: new THREE.Vector2(0.25, 0.25), roughness: 0.82 }),
   // 화이트 오크 무늬목 (box uv: 1.2 → 1.2 m 타일)
   wood: new THREE.MeshStandardMaterial({ map: pbr('oak_c', { srgb: true }), normalMap: pbr('oak_n'), normalScale: new THREE.Vector2(0.4, 0.4),
     roughnessMap: pbr('oak_r'), roughness: 0.9, color: 0xf2e6d8 }),
@@ -324,6 +324,28 @@ const mannequinGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('ass
 // Blender 진열용 옷 (행거 옷 8종 + 개어 놓은 옷 2종). 인스턴싱으로 종류별 한 번에 그림
 const garmentGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/garments.glb')
   .then((g) => g.scene).catch((e) => { console.warn('garments.glb 로드 실패 — 상자 옷 사용', e); return null; });
+// Blender 실사 집기 (행거 랙 / 진열 테이블 / 벽면 집기). 실패하면 예전 상자 집기
+const fixturesGLB = await new GLTFLoader().setDRACOLoader(draco).loadAsync('assets/models/fixtures.glb')
+  .then((g) => g.scene).catch((e) => { console.warn('fixtures.glb 로드 실패 — 상자 집기 사용', e); return null; });
+M.steel = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.42, metalness: 0.55 });
+M.led = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0dc, emissiveIntensity: 1.6 });
+const FX_MAT = { steel: M.steel, oak: M.wood, panel: M.wall, led: M.led };
+function fixture(kind, parent) {
+  if (!fixturesGLB) return false;
+  fixturesGLB.traverse((o) => {
+    if (!o.isMesh || !o.name.startsWith(`FX_${kind}_`)) return;
+    const m = new THREE.Mesh(o.geometry, FX_MAT[o.name.split('_')[2]] ?? M.steel);
+    m.castShadow = m.receiveShadow = true; parent.add(m);
+  });
+  return true;
+}
+// 바닥 접지 그림자 · 벽 조명 스캘럽 · 천장 스팟: 자리만 모아 두었다가 종류별 인스턴싱으로 한 번에 그림
+const DECALS = { contact: [], wash: [], can: [] };
+function decal(kind, parent, x, y, z, sx, sy, ry = 0) {
+  const o = new THREE.Object3D(); o.position.set(x, y, z); o.rotation.y = ry;
+  if (kind === 'contact') o.scale.set(sx, 1, sy); else o.scale.set(sx, sy, kind === 'can' ? sx : 1);
+  parent.add(o); DECALS[kind].push(o);
+}
 // 지금까지 만든 바깥 물체(지면·주변·외관)에 눈 쌓임 적용 — 실내는 이 뒤에 만들어져 제외됨
 scene.traverse((o) => {
   if (!o.isMesh || o.isInstancedMesh && o.count > 500 && false) return;
@@ -548,14 +570,57 @@ function buildGarmentInstances() {
   for (const s of GARMENT_SLOTS) s.o.removeFromParent();
 }
 
+function buildDecals() {
+  scene.updateMatrixWorld(true);
+  // 접지 그림자: 가장자리가 부드러운 둥근 사각형
+  const shadowTex = canvasTex(128, 128, (x, w, h) => {
+    x.filter = 'blur(13px)'; x.fillStyle = '#000';
+    x.beginPath(); x.roundRect(26, 26, w - 52, h - 52, 18); x.fill();
+  }, { repeat: false });
+  // 벽 스캘럽: 위쪽이 밝고 아래로 포물선 모양으로 퍼지며 사라짐
+  const washTex = canvasTex(128, 256, (x, w, h) => {
+    const img = x.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const v = j / h, u = (i / w - 0.5) * 2;
+      const spread = 0.18 + v * 0.95, edge = Math.max(0, 1 - Math.abs(u) / spread);
+      const a = Math.pow(edge, 1.6) * Math.pow(1 - v, 1.3) * Math.min(1, v * 9) * 255;
+      const k = (j * w + i) * 4; img.data[k] = 255; img.data[k + 1] = 236; img.data[k + 2] = 205; img.data[k + 3] = a;
+    }
+    x.putImageData(img, 0, 0);
+  }, { repeat: false });
+  const kinds = {
+    contact: [new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })],
+    wash: [new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0),
+      new THREE.MeshBasicMaterial({ map: washTex, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false })],
+    can: [new THREE.CylinderGeometry(0.055, 0.055, 0.16, 20).translate(0, -0.08, 0), M.steel],
+  };
+  for (const [k, list] of Object.entries(DECALS)) {
+    if (!list.length) continue;
+    const [geo, mat] = kinds[k];
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach((o, i) => { im.setMatrixAt(i, o.matrixWorld); o.removeFromParent(); });
+    im.computeBoundingSphere(); scene.add(im);
+    if (k === 'contact') im.renderOrder = 3; // 구역 바닥 톤(투명) 위에 그리기
+    if (k === 'wash') im.renderOrder = 4;
+    if (k === 'can') { // 스팟 렌즈 (빛나는 원판)
+      const lens = new THREE.InstancedMesh(new THREE.CircleGeometry(0.042, 20).rotateX(Math.PI / 2).translate(0, -0.161, 0), M.led, list.length);
+      for (let i = 0; i < list.length; i++) { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); lens.setMatrixAt(i, m); }
+      lens.computeBoundingSphere(); scene.add(lens);
+    }
+  }
+}
+
 function makeRack(pal, seed, p) {
   const g = new THREE.Group();
-  for (const x of [-0.85, 0.85]) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.55), M.chrome); p.position.set(x, 0.78, 0); g.add(p);
-    box(0.06, 0.03, 0.55, M.chrome, { x, y: 0.015, parent: g });
+  if (!fixture('Rack', g)) {
+    for (const x of [-0.85, 0.85]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.55), M.chrome); p.position.set(x, 0.78, 0); g.add(p);
+      box(0.06, 0.03, 0.55, M.chrome, { x, y: 0.015, parent: g });
+    }
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.8), M.chrome);
+    r.rotation.z = Math.PI / 2; r.position.y = 1.55; g.add(r);
   }
-  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.8), M.chrome);
-  r.rotation.z = Math.PI / 2; r.position.y = 1.55; g.add(r);
   const types = hangTypes(p), thick = types[0] === 'Puffer' ? 9 : 11;
   for (let i = 0; i < thick; i++) {
     const c = pick(pal, Math.floor((i + seed) / 3)), x = -0.72 + i * 1.44 / (thick - 1);
@@ -569,8 +634,16 @@ function makeRack(pal, seed, p) {
 
 function makeTable(pal, seed, p) {
   const g = new THREE.Group();
-  box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true, uv: 1.2 });
-  box(1.7, 0.7, 0.9, M.white, { y: 0.4, parent: g });
+  if (fixture('Table', g)) {
+    // 하단 선반: 개어 놓은 옷 3더미
+    for (let sx = 0; sx < 3; sx++) {
+      const col = pick(pal, sx + seed + 2), ft = foldType(p), hh = ft === 'FoldPants' ? 0.048 : 0.042;
+      for (let k = 0; k < 3; k++) slot(g, ft, col, -0.52 + sx * 0.52, 0.175 + k * hh, 0, (Math.random() - 0.5) * 0.06 + (k % 2) * Math.PI);
+    }
+  } else {
+    box(1.8, 0.05, 1.0, M.wood, { y: 0.78, parent: g, receive: true, uv: 1.2 });
+    box(1.7, 0.7, 0.9, M.white, { y: 0.4, parent: g });
+  }
   for (let sx = 0; sx < 3; sx++) for (let sz = 0; sz < 2; sz++) {
     const col = pick(pal, sx + sz * 3 + seed), n = 4 + ((sx + sz + seed) % 4);
     for (let k = 0; k < n; k++) {
@@ -629,10 +702,18 @@ function makeMannequin(pal, seed) {
 // 벽면 집기 1칸 (2m, +z를 바라봄)
 function makeWallBay(pal, seed, p) {
   const g = new THREE.Group();
-  box(2, 2.7, 0.04, M.white, { y: 1.35, z: -0.23, parent: g });
-  box(2, 0.12, 0.5, M.white, { y: 0.06, parent: g });
+  const fx = fixture('Bay', g);
+  if (!fx) {
+    box(2, 2.7, 0.04, M.white, { y: 1.35, z: -0.23, parent: g });
+    box(2, 0.12, 0.5, M.white, { y: 0.06, parent: g });
+  }
+  // 천장 스팟이 벽을 비추는 빛 무늬(스캘럽) 2개 + 스팟 기구
+  for (const sx of [-0.5, 0.5]) {
+    decal('wash', g, sx, 2.75, -0.205, 1.25, 2.9);
+    decal('can', g, sx, B.ceiling, 0.55, 1, 1);
+  }
   for (const y of [1.95, 2.4]) {
-    box(1.96, 0.03, 0.42, M.wood, { y, z: -0.02, parent: g, uv: 1.2 });
+    if (!fx) box(1.96, 0.03, 0.42, M.wood, { y, z: -0.02, parent: g, uv: 1.2 });
     for (let s = 0; s < 4; s++) {
       const n = 3 + ((s + seed + y * 10) % 3);
       for (let k = 0; k < n; k++) {
@@ -642,7 +723,7 @@ function makeWallBay(pal, seed, p) {
       }
     }
   }
-  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.9), M.chrome); r.rotation.z = Math.PI / 2; r.position.set(0, 1.6, -0.05); g.add(r);
+  if (!fx) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.9), M.chrome); r.rotation.z = Math.PI / 2; r.position.set(0, 1.6, -0.05); g.add(r); }
   const wt = hangTypes(p).filter((t) => t !== 'Pants' && t !== 'Dress'), types = wt.length ? wt : ['Shirt'];
   for (let i = 0; i < 12; i++) {
     const c = pick(pal, Math.floor(i / 4) + seed);
@@ -654,7 +735,10 @@ function makeWallBay(pal, seed, p) {
 }
 
 // 그룹을 배치하고 회전(0/90°) 기준 충돌 박스를 등록
-function place(group, x, z, rotY, fw, fd) {
+function place(group, x, z, rotY, fw, fd, cans = 0) {
+  decal('contact', group, 0, 0.017, 0, fw + 0.4, fd + 0.4);
+  const k = 1 / group.scale.y; // 키즈 마네킹처럼 축소된 그룹도 천장 높이·크기 유지
+  for (let i = 0; i < cans; i++) decal('can', group, cans === 1 ? 0 : (i / (cans - 1) - 0.5) * fw * 0.6, B.ceiling * k, 0, k, k);
   group.position.set(x, 0, z);
   group.rotation.y = rotY;
   scene.add(group);
@@ -706,7 +790,7 @@ function buildZone(zone) {
       if (zone.id === 'kids') g.scale.setScalar(0.74);        // 키즈 구역은 아동 비율
     } else g = makeMannequin(colorsOf(p, pal), 0);
     hitbox(g, 0.8, 1.9, 0.8, 0.95, p, zone);
-    place(g, x, z1 - 1.6, Math.PI * (Math.random() * 0.2 - 0.1), 0.9, 0.9);
+    place(g, x, z1 - 1.6, Math.PI * (Math.random() * 0.2 - 0.1), 0.9, 0.9, 1);
   }
 
   // 그리드 집기
@@ -724,7 +808,7 @@ function buildZone(zone) {
       const cols_ = colorsOf(p, pal);
       const g = kind === 'rack' ? makeRack(cols_, n, p) : makeTable(cols_, n, p);
       if (kind === 'rack') {
-        box(0.012, 0.42, 0.012, M.chrome, { y: 1.75, parent: g });
+        box(0.012, 0.42, 0.012, fixturesGLB ? M.steel : M.chrome, { y: 1.75, parent: g });
         productFrame(g, p, 0.3, 0, 2.18, 0.012);
         productFrame(g, p, 0.3, 0, 2.18, -0.012, Math.PI);
       } else {
@@ -732,7 +816,7 @@ function buildZone(zone) {
         { const f = productFrame(g, p, 0.24, 0, 1.06, -0.06, Math.PI); if (f) f.rotation.x = 0.12; }
       }
       hitbox(g, fw, kind === 'rack' ? 1.3 : 0.6, fd, kind === 'rack' ? 1.0 : 0.95, p, zone);
-      place(g, x, z, 0, fw, fd);
+      place(g, x, z, 0, fw, fd, 2);
       n++;
     }
   }
@@ -785,6 +869,7 @@ ZONES.forEach((zn) => { garmentScale = zn.id === 'kids' ? 0.74 : 1; buildZone(zn
 }
 
 buildGarmentInstances();
+buildDecals();
 
 // ───────────────────────── controls / movement ─────────────────────────
 const controls = new PointerLockControls(camera, document.body);
@@ -1111,7 +1196,7 @@ renderer.setAnimationLoop(() => {
   const inside = Math.abs(camera.position.x) < W / 2 && Math.abs(camera.position.z) < D / 2;
   setLightMode(inside);
   scene.environment = inside ? envRoom : envSky;
-  scene.environmentIntensity = inside ? 0.45 : 0.5;
+  scene.environmentIntensity = inside ? 0.32 : 0.5;
   if (bloom) { bloom.strength = inside ? 0.08 : 0.32; bloom.threshold = inside ? 1.2 : 1.0; }
   if (composer) composer.render(); else renderer.render(scene, camera);
 });
